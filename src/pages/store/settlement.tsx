@@ -460,8 +460,8 @@ const SettlementPage: IDefaultLayoutPage = () => {
       // 넣지 않는다 — 이 파일은 발주사에 그대로 보내는 청구서다. 화면에서는 슈퍼관리자에게만 보인다.
       { '상사명/딜러명': '공급가액(검차비)', '청구금액(VAT포함)': supplyTotal },
       { '상사명/딜러명': '부가세', '청구금액(VAT포함)': vat },
-      { '상사명/딜러명': '기타비용(추가 청구)', '청구금액(VAT포함)': etcCost || 0 },
-      { '상사명/딜러명': 'VAT포함', '청구금액(VAT포함)': totalInclVat },
+      { '상사명/딜러명': '검차비 합계(VAT포함)', '청구금액(VAT포함)': totalInclVat },
+      { '상사명/딜러명': '기타비용(추가 청구, 부가세 없음)', '청구금액(VAT포함)': etcCost || 0 },
       {},
       { '상사명/딜러명': '★ 총 입금해주실 금액', '청구금액(VAT포함)': grandTotal },
       { '상사명/딜러명': '★ 입금계좌번호', '차량번호': BANK_LINE },
@@ -684,7 +684,9 @@ const SettlementPage: IDefaultLayoutPage = () => {
           */}
           <label className="block text-xs font-bold text-gray-400 mb-1">
             발주사 추가 청구 (원, 수동 입력)
-            <span className="ml-1 font-normal text-[11px] text-blue-500">발주사에게 더 받는 금액 — 청구서 총액에 더해집니다</span>
+            <span className="ml-1 font-normal text-[11px] text-blue-500">
+              받을 금액 그대로 적으세요 — 부가세를 따로 붙이지 않고 총액에 그대로 더합니다
+            </span>
           </label>
           <InputNumber
             style={{ width: 160 }}
@@ -787,18 +789,21 @@ const SettlementPage: IDefaultLayoutPage = () => {
                 </Table.Summary.Row>
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0} colSpan={9} align="right">
-                    기타비용 (발주사 추가 청구)
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={1} align="right">
-                    ₩{(etcCost || 0).toLocaleString()}
-                  </Table.Summary.Cell>
-                </Table.Summary.Row>
-                <Table.Summary.Row>
-                  <Table.Summary.Cell index={0} colSpan={9} align="right">
-                    VAT포함
+                    검차비 합계 (VAT포함)
                   </Table.Summary.Cell>
                   <Table.Summary.Cell index={1} align="right">
                     ₩{totalInclVat.toLocaleString()}
+                  </Table.Summary.Cell>
+                </Table.Summary.Row>
+                {/* 기타비용은 부가세 계산에 들어가지 않는다 — 적은 금액이 그대로 총액에
+                    더해진다. 부가세 줄 바로 밑에 두면 VAT가 붙는 것처럼 읽혀서 아래로 내렸다. */}
+                <Table.Summary.Row>
+                  <Table.Summary.Cell index={0} colSpan={9} align="right">
+                    기타비용 (발주사 추가 청구)
+                    <span className="font-normal text-gray-400 ml-1">· 부가세 계산 없이 그대로 더해집니다</span>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={1} align="right">
+                    ₩{(etcCost || 0).toLocaleString()}
                   </Table.Summary.Cell>
                 </Table.Summary.Row>
                 <Table.Summary.Row className="font-bold text-blue-600">
