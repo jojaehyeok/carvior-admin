@@ -167,6 +167,9 @@ interface IBooking {
   agentBonus?: number | null; // 에이전트 관리수당(원)
   agentBonusMemo?: string | null;
   companyBillingAmount?: number | null; // 발주사 청구액(VAT포함, 원) 직접입력 — 오지/수입차 등 예외건용
+  // 단가에 "더" 붙이는 금액(VAT포함) — 주차비·톨비 같은 실비 재청구. 덮어쓰기가 아니라 더하기다.
+  companyExtraCharge?: number | null;
+  companyExtraChargeMemo?: string | null;
   transferredRegistrationUrl?: string | null; // 발주사가 직접 업로드하는 명의이전된 등록증 사진
   registrationSentToDealerAt?: string | null; // 딜러에게 등록증 SMS를 보낸 시각(건당 1회 제한)
   registrationSentToCustomerAt?: string | null; // 고객에게 등록증 SMS를 보낸 시각(건당 1회 제한)
@@ -347,9 +350,10 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
   // 발주사 청구액(VAT포함, 원) 직접입력 — 오지/수입차 등 단가표에 고정값이 없는 예외건용.
   // 기본/준오지/긴급은 정산서(settlement.tsx)에서 고정 단가로 자동계산되므로 평소엔 비워둔다.
   const [tempCompanyBillingAmount, setTempCompanyBillingAmount] = useState<number | null>(null);
-  // "발주사 청구액"은 더하는 칸이 아니라 단가를 통째로 바꾸는 칸이라, 4,500원을 더 받으려면
-  // 77,000 + 4,500을 손으로 계산해서 81,500을 적어야 했다. 그 계산을 사람이 하게 두면 안 된다.
-  const [tempBillingAddOn, setTempBillingAddOn] = useState<number | null>(null);
+  // "발주사 청구액"은 단가를 통째로 바꾸는 칸이라, 4,500원을 더 받으려면 77,000+4,500을
+  // 손으로 계산해 81,500을 적어야 했다. 그래서 더하는 칸을 따로 뒀다 — 적은 금액이 그대로 붙는다.
+  const [tempCompanyExtraCharge, setTempCompanyExtraCharge] = useState<number | null>(null);
+  const [tempCompanyExtraChargeMemo, setTempCompanyExtraChargeMemo] = useState("");
 
   // 주소 수정 — 접수 페이지(/inspection 등)와 동일하게 카카오 키워드검색으로.
   // 평소엔 접혀있다가(현재 주소만 텍스트로 표시) "변경" 눌렀을 때만 검색창이 펼쳐지게 해서
@@ -793,7 +797,8 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
     }
     setTempAgentBonusMemo(record.agentBonusMemo || "");
     setTempCompanyBillingAmount(record.companyBillingAmount ?? null);
-    setTempBillingAddOn(null);
+    setTempCompanyExtraCharge(record.companyExtraCharge ?? null);
+    setTempCompanyExtraChargeMemo(record.companyExtraChargeMemo || "");
     setIsModalOpen(true);
   };
 
@@ -932,6 +937,8 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
             agentBonus: tempAgentBonus,
             agentBonusMemo: tempAgentBonusMemo.trim() || null,
             companyBillingAmount: tempCompanyBillingAmount,
+            companyExtraCharge: tempCompanyExtraCharge,
+            companyExtraChargeMemo: tempCompanyExtraChargeMemo.trim() || null,
           } : {}),
           ...(isUnassigning ? { assignedDriverId: null, assignedDriverName: null } : {}),
         })
@@ -2924,46 +2931,42 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                   </p>
                 )}
 
-                {/* 더할 금액만 적으면 총액은 여기서 계산한다. 사람이 77,000 + 4,500을
-                    손으로 더하게 두면 언젠가 틀린 금액이 청구서에 올라간다. */}
-                {editingBooking && (
-                  <div className="mt-2 flex items-center gap-2 rounded bg-blue-50 px-3 py-2">
-                    <span className="shrink-0 text-[11px] font-bold text-blue-600">여기에 얼마 더 받을지만 적으세요</span>
-                    <InputNumber
-                      style={{ width: 110 }}
-                      size="small"
-                      value={tempBillingAddOn}
-                      onChange={val => setTempBillingAddOn(val)}
-                      placeholder="예: 4500"
-                      min={0}
-                      step={500}
-                      formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
-                    />
-                    <Button
-                      size="small"
-                      type="primary"
-                      disabled={!tempBillingAddOn}
-                      onClick={() => {
-                        const current = tempCompanyBillingAmount ?? billingListPrice(editingBooking);
-                        setTempCompanyBillingAmount(current + (tempBillingAddOn || 0));
-                        setTempBillingAddOn(null);
-                      }}
-                    >
-                      더하기
-                    </Button>
-                    {tempBillingAddOn ? (
-                      <span className="text-[11px] text-blue-600">
-                        → {((tempCompanyBillingAmount ?? billingListPrice(editingBooking)) + tempBillingAddOn).toLocaleString()}원
-                      </span>
-                    ) : null}
-                  </div>
-                )}
+              </div>
 
-                {/* 한 달치를 몰아서 받는 경우에는 건별로 고치는 것보다 정산 화면이 훨씬 빠르다. */}
-                <p className="mt-1 text-[11px] text-gray-400">
-                  여러 건을 한 번에 더 받으실 거면 <b className="text-gray-600">발주사 정산 &gt; 발주사 추가 청구</b>가 편합니다 —
-                  거기는 적은 금액이 그대로 총액에 더해집니다.
-                </p>
+              {/* 단가를 바꾸는 게 아니라 "더" 받는 칸. 주차비·톨비 같은 실비가 여기로 온다.
+                  위 칸에 총액을 계산해 적게 두면 언젠가 틀린 금액이 청구서에 올라간다. */}
+              <div className="mb-3 rounded border border-blue-100 bg-blue-50/60 p-3">
+                <label className="block text-xs font-bold text-blue-700 mb-1">
+                  추가 청구 (원)
+                  <span className="ml-1 font-normal text-[11px] text-blue-500">주차비·톨비 등 — 위 금액에 그대로 더해집니다</span>
+                </label>
+                <InputNumber
+                  className="w-full mb-2"
+                  value={tempCompanyExtraCharge}
+                  onChange={val => setTempCompanyExtraCharge(val)}
+                  placeholder="예: 4500"
+                  min={0}
+                  step={500}
+                  formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
+                />
+                <Input
+                  value={tempCompanyExtraChargeMemo}
+                  onChange={e => setTempCompanyExtraChargeMemo(e.target.value)}
+                  placeholder="무엇에 대한 금액인지 (예: 주차비, 왕복 톨비) — 청구서에 같이 나갑니다"
+                />
+                {/* 발주사가 실제로 얼마를 내게 되는지 한 줄로 보여준다. */}
+                {editingBooking && !!tempCompanyExtraCharge && (
+                  <p className="mt-1.5 text-[11px] font-bold text-blue-700">
+                    이 건 청구액 {(tempCompanyBillingAmount ?? billingListPrice(editingBooking)).toLocaleString()}원
+                    {' + '}{tempCompanyExtraCharge.toLocaleString()}원
+                    {' = '}{((tempCompanyBillingAmount ?? billingListPrice(editingBooking)) + tempCompanyExtraCharge).toLocaleString()}원
+                  </p>
+                )}
+                {!tempCompanyExtraCharge && tempCompanyExtraChargeMemo.trim() && (
+                  <p className="mt-1.5 text-[11px] font-bold text-red-500">
+                    사유만 있고 금액이 비어 있습니다 — 이대로 저장하면 청구되지 않습니다.
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -3028,8 +3031,8 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                 {/* 이 돈을 발주사에게도 받아야 하는 경우가 실제로 있다(주차비·톨비 등 실비).
                     어디로 가야 하는지 길을 적어 두지 않으면 또 여기에만 적고 끝난다. */}
                 <p className="mt-1 text-[11px] text-gray-400">
-                  발주사에게도 받으셔야 하면 위 <b className="text-gray-600">&ldquo;발주사 청구액&rdquo;</b>에 총액을 적거나,
-                  월 단위면 <b className="text-gray-600">발주사 정산 &gt; 발주사 추가 청구</b>에 넣으세요.
+                  발주사에게도 받으셔야 하면 위 <b className="text-blue-600">&ldquo;추가 청구&rdquo;</b>에 같은 금액을 한 번 더 적으세요
+                  (여기는 평가사에게 주는 돈, 거기는 발주사에게 받는 돈이라 각각 적어야 합니다).
                 </p>
               </div>
 

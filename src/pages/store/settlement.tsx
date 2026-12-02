@@ -47,7 +47,9 @@ interface ISettlementRow {
   carModel: string;
   carNumber: string;
   assignedDriverName: string;
-  grossPriceInclVat: number; // 단가(VAT포함) — 발주사 청구액과 동일(클레임은 이 금액에 영향 없음)
+  grossPriceInclVat: number; // 단가(VAT포함) — 추가 청구 전 금액
+  extraCharge: number; // 이 건에 더 붙인 추가 청구(VAT포함, 주차비·톨비 등)
+  extraChargeMemo: string | null;
   claimDeduction: number; // 안심케어 클레임 확정 시 진단사 지급액에서 차감할 금액(원) — 정보 표시용, 발주사 청구액엔 미반영
   priceInclVat: number; // 발주사 청구액(VAT포함)
   priceExclVat: number; // 위 값의 공급가액(VAT제외) — 화면에 1차로 노출할 값
@@ -79,6 +81,9 @@ interface IBooking {
   claimDeduction?: number | null;
   remoteBonus?: number | null;
   extraFee?: number | null;
+  // 건별 추가 청구(VAT포함) — 단가를 덮어쓰는 companyBillingAmount와 달리 "더하는" 값이다.
+  companyExtraCharge?: number | null;
+  companyExtraChargeMemo?: string | null;
   // 묶음 진단 — 서버가 판정해서 내려준다(bookings.service.ts attachBundleInfo).
   // 한 번 이동해서 여러 대를 보는 것 자체가 효율이라, 묶음 건에는 오지/긴급 할증을
   // 아예 붙이지 않는다(대표건도 예외 없음).
@@ -128,13 +133,14 @@ function extractRegion(address: string): string {
 }
 
 // 이 건의 청구액에 뭐가 적용됐는지 한눈에 보이게 — 엑셀 텍스트 열용
-function remoteTierLabel(r: Pick<ISettlementRow, 'remoteTier' | 'isUrgent' | 'isExportBooking' | 'isManualPrice'>): string {
+function remoteTierLabel(r: Pick<ISettlementRow, 'remoteTier' | 'isUrgent' | 'isExportBooking' | 'isManualPrice' | 'extraCharge'>): string {
   const parts: string[] = [];
   if (r.remoteTier === 'remote') parts.push('오지');
   if (r.remoteTier === 'semi_remote') parts.push('준오지');
   if (r.isUrgent) parts.push('긴급');
   if (r.isExportBooking) parts.push('수출');
   if (r.isManualPrice) parts.push('수동입력');
+  if ((r.extraCharge ?? 0) > 0) parts.push('추가청구');
   return parts.length > 0 ? parts.join('+') : '기본';
 }
 
@@ -316,7 +322,10 @@ const SettlementPage: IDefaultLayoutPage = () => {
           // companyBillingAmount를 관리자가 직접 0원으로 입력해서 처리(적용사항 태그는
           // 클레임이 걸려있었다는 정보용으로만 남겨둠, 금액엔 영향 없음).
           const claimDeduction = b.claimDeduction || 0;
-          const priceInclVat = grossPrice;
+          // 건별 추가 청구(주차비·톨비 등)는 단가에 그대로 더해진다. VAT는 아래에서
+          // 단가와 똑같이 총액 기준으로 역산되므로, 4,500을 적으면 발주사는 4,500원을 더 낸다.
+          const extraCharge = b.companyExtraCharge || 0;
+          const priceInclVat = grossPrice + extraCharge;
           const priceExclVat = Math.round(priceInclVat / (1 + VAT_RATE));
           const rowVat = priceInclVat - priceExclVat;
           return {
@@ -330,6 +339,8 @@ const SettlementPage: IDefaultLayoutPage = () => {
             carNumber: b.carNumber,
             assignedDriverName: b.assignedDriverName || '-',
             grossPriceInclVat: grossPrice,
+            extraCharge,
+            extraChargeMemo: b.companyExtraChargeMemo || null,
             claimDeduction,
             priceInclVat,
             priceExclVat,
@@ -448,6 +459,8 @@ const SettlementPage: IDefaultLayoutPage = () => {
       '담당 진단사': r.assignedDriverName,
       '적용사항': remoteTierLabel(r),
       '클레임차감': r.claimDeduction || '',
+      '추가청구': r.extraCharge || '',
+      '추가청구 사유': r.extraChargeMemo || '',
       '청구금액(VAT제외)': r.priceExclVat,
       '청구금액(VAT포함)': r.priceInclVat,
     }));
@@ -481,6 +494,8 @@ const SettlementPage: IDefaultLayoutPage = () => {
       { wch: 10 },  // 담당 진단사
       { wch: 14 },  // 적용사항
       { wch: 12 },  // 클레임차감
+      { wch: 12 },  // 추가청구
+      { wch: 20 },  // 추가청구 사유
       { wch: 16 },  // 청구금액(VAT제외)
       { wch: 16 },  // 청구금액(VAT포함)
     ];
@@ -588,6 +603,12 @@ const SettlementPage: IDefaultLayoutPage = () => {
             {r.isUrgent && <Tag color="red">긴급</Tag>}
             {r.isExportBooking && <Tag color="blue">수출</Tag>}
             {r.isManualPrice && !isFreeClaim && <Tag>수동입력</Tag>}
+            {/* 단가에 더 붙은 금액 — 왜 이 건만 금액이 다른지 목록에서 바로 보여야 한다 */}
+            {r.extraCharge > 0 && (
+              <Tag color="geekblue" title={r.extraChargeMemo ?? undefined}>
+                +{r.extraCharge.toLocaleString()}
+              </Tag>
+            )}
             {r.claimDeduction > 0 && <Tag color="purple" title="발주사 청구액엔 미반영, 진단사 지급액에서만 차감">클레임(지급액차감) -₩{r.claimDeduction.toLocaleString()}</Tag>}
             {!r.remoteTier && !r.isUrgent && !r.isExportBooking && !r.isManualPrice && r.claimDeduction === 0 && (
               <span className="text-gray-300 text-xs">기본</span>
