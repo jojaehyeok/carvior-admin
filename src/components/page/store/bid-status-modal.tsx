@@ -4,13 +4,14 @@ import { Button, message, Modal, Steps, Upload } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useCallback, useEffect, useState } from "react";
+import { BANK_INFO } from "@/lib/bank";
 
 const CAVIOR_BASE = (process.env.NEXT_PUBLIC_API_ENDPOINT || 'https://carvior.store/api/v1').replace('/api/v1', '');
 const INTERNAL_KEY = process.env.NEXT_PUBLIC_STORE_ITEMS_INTERNAL_KEY ?? '';
 const INTERNAL_HEADERS = { 'x-internal-key': INTERNAL_KEY };
 
 // 차대금 입금계좌 — settlement.tsx 등 기존 정산 화면에서 쓰는 카비어 법인계좌와 동일
-const BANK_INFO = { bank: '카카오뱅크', number: '3333-35-1997303', holder: '(주)카비어' };
+// 계좌는 src/lib/bank.ts 한 곳에서만 고친다 — 여기 박아두면 계좌가 바뀌어도 아무도 모른다.
 
 interface IBid {
   id: number;

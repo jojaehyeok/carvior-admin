@@ -7,6 +7,7 @@ import { FileDown, Search } from "lucide-react";
 import { useSession } from "next-auth/react";
 import React, { useState } from "react";
 import * as XLSX from "xlsx";
+import { BANK_LINE } from "@/lib/bank";
 
 const INSPECTION_PRICE = 70_000; // 건당 검차비 (원)
 const VAT_RATE = 0.1;
@@ -132,7 +133,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
       { '상사명/딜러명': 'VAT 포함 합계', '검차비': total },
       {},
       { '상사명/딜러명': '★ 총 입금해주실 금액', '검차비': total },
-      { '상사명/딜러명': '★ 입금계좌번호', '차량번호': '카카오뱅크) 3333351997303 카비어' },
+      { '상사명/딜러명': '★ 입금계좌번호', '차량번호': BANK_LINE },
     ];
 
     const ws = XLSX.utils.json_to_sheet([...dataRows, ...summaryRows]);
@@ -268,7 +269,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
                 </Table.Summary.Row>
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0} colSpan={8} align="center" className="text-gray-500 text-xs">
-                    ★ 입금계좌번호: 카카오뱅크) 3333351997303 카비어
+                    ★ 입금계좌번호: {BANK_LINE}
                   </Table.Summary.Cell>
                 </Table.Summary.Row>
               </Table.Summary>

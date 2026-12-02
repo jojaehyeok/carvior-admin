@@ -7,6 +7,7 @@ import { FileDown, Search } from "lucide-react";
 import { useSession } from "next-auth/react";
 import React, { useState } from "react";
 import * as XLSX from "xlsx";
+import { BANK_LINE } from "@/lib/bank";
 
 // 발주사 청구 단가표(VAT포함, 원) — 기본/준오지/오지/긴급은 고정 단가.
 // 수입차 등 단가표에 아예 없는 예외건만 관리자가 booking.companyBillingAmount에
@@ -463,7 +464,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
       { '상사명/딜러명': 'VAT포함', '청구금액(VAT포함)': totalInclVat },
       {},
       { '상사명/딜러명': '★ 총 입금해주실 금액', '청구금액(VAT포함)': grandTotal },
-      { '상사명/딜러명': '★ 입금계좌번호', '차량번호': '카카오뱅크) 3333351997303 카비어' },
+      { '상사명/딜러명': '★ 입금계좌번호', '차량번호': BANK_LINE },
     ];
 
     const ws = XLSX.utils.json_to_sheet([...dataRows, ...summaryRows]);
@@ -802,7 +803,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
                 </Table.Summary.Row>
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0} colSpan={10} align="center" className="text-gray-500 text-xs">
-                    ★ 입금계좌번호: 카카오뱅크) 3333351997303 카비어
+                    ★ 입금계좌번호: {BANK_LINE}
                   </Table.Summary.Cell>
                 </Table.Summary.Row>
               </Table.Summary>
