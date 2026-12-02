@@ -681,22 +681,33 @@ const SettlementPage: IDefaultLayoutPage = () => {
             예약 수정 모달에도 "기타 비용"이 있는데 그쪽은 평가사에게 주는 돈이다.
             이름이 똑같아서, 발주사에 청구하려고 모달 쪽에 넣었다가 청구서에는
             한 푼도 안 올라가는 일이 있었다(2026-12-02). 이름을 갈라 둔다.
+
+            그리고 이 칸은 발주사를 고르기 전까지 disabled다(금액을 발주사+월 조합으로
+            저장하니까). 왜 안 눌리는지는 안 적혀 있어서, 칸이 흐린 채로 그냥
+            지나쳐 버린다 — 이유를 칸 밑에 적어 둔다.
           */}
           <label className="block text-xs font-bold text-gray-400 mb-1">
-            발주사 추가 청구 (원, 수동 입력)
-            <span className="ml-1 font-normal text-[11px] text-blue-500">
-              받을 금액 그대로 적으세요 — 부가세를 따로 붙이지 않고 총액에 그대로 더합니다
-            </span>
+            발주사 추가 청구 (원)
           </label>
           <InputNumber
             style={{ width: 160 }}
             value={etcCost}
             onChange={handleEtcCostChange}
-            placeholder="예: 108400"
+            placeholder={selectedSource ? '예: 4500' : '발주사를 먼저 고르세요'}
             min={0}
             disabled={!selectedSource}
             formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
           />
+          {selectedSource ? (
+            <p className="mt-1 text-[11px] text-blue-500" style={{ maxWidth: 260 }}>
+              받을 금액 그대로 적으세요 — 부가세를 붙이지 않고 그대로 총액에 더합니다.
+              적는 즉시 저장됩니다(조회 다시 눌러 확인).
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] font-bold text-orange-500" style={{ maxWidth: 260 }}>
+              ← 위 &ldquo;발주사&rdquo;를 &lsquo;전체&rsquo;가 아닌 특정 발주사로 골라야 입력할 수 있습니다.
+            </p>
+          )}
         </div>
 
         <Button
