@@ -2956,7 +2956,11 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
               </div>
 
               <div className="mb-3">
-                <label className="block text-xs font-bold text-gray-400 mb-1">기타 비용/인센티브 (원)</label>
+                <label className="block text-xs font-bold text-gray-400 mb-1">
+                  평가사 추가 지급 — 톨비·주차비·인센티브 (원)
+                  {/* 발주사에게 받는 돈으로 오해하고 여기 적는 일이 있었다. 어디로 가는 돈인지 칸 옆에 적어 둔다. */}
+                  <span className="ml-1 font-normal text-[11px] text-orange-500">평가사에게 더 주는 금액</span>
+                </label>
                 <InputNumber
                   className="w-full mb-2"
                   value={tempExtraFee}
@@ -2977,6 +2981,12 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                     메모만 있고 금액이 비어 있습니다 — 이대로 저장하면 지급액에 반영되지 않습니다.
                   </p>
                 )}
+                {/* 이 돈을 발주사에게도 받아야 하는 경우가 실제로 있다(주차비·톨비 등 실비).
+                    어디로 가야 하는지 길을 적어 두지 않으면 또 여기에만 적고 끝난다. */}
+                <p className="mt-1 text-[11px] text-gray-400">
+                  발주사에게도 받으셔야 하면 위 <b className="text-gray-600">&ldquo;발주사 청구액&rdquo;</b>에 총액을 적거나,
+                  월 단위면 <b className="text-gray-600">발주사 정산 &gt; 발주사 추가 청구</b>에 넣으세요.
+                </p>
               </div>
 
               <div className="mb-3">

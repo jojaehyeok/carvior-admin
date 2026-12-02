@@ -460,7 +460,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
       // 넣지 않는다 — 이 파일은 발주사에 그대로 보내는 청구서다. 화면에서는 슈퍼관리자에게만 보인다.
       { '상사명/딜러명': '공급가액(검차비)', '청구금액(VAT포함)': supplyTotal },
       { '상사명/딜러명': '부가세', '청구금액(VAT포함)': vat },
-      { '상사명/딜러명': '기타비용', '청구금액(VAT포함)': etcCost || 0 },
+      { '상사명/딜러명': '기타비용(추가 청구)', '청구금액(VAT포함)': etcCost || 0 },
       { '상사명/딜러명': 'VAT포함', '청구금액(VAT포함)': totalInclVat },
       {},
       { '상사명/딜러명': '★ 총 입금해주실 금액', '청구금액(VAT포함)': grandTotal },
@@ -677,7 +677,15 @@ const SettlementPage: IDefaultLayoutPage = () => {
         )}
 
         <div>
-          <label className="block text-xs font-bold text-gray-400 mb-1">기타비용 (원, 수동 입력)</label>
+          {/*
+            예약 수정 모달에도 "기타 비용"이 있는데 그쪽은 평가사에게 주는 돈이다.
+            이름이 똑같아서, 발주사에 청구하려고 모달 쪽에 넣었다가 청구서에는
+            한 푼도 안 올라가는 일이 있었다(2026-12-02). 이름을 갈라 둔다.
+          */}
+          <label className="block text-xs font-bold text-gray-400 mb-1">
+            발주사 추가 청구 (원, 수동 입력)
+            <span className="ml-1 font-normal text-[11px] text-blue-500">발주사에게 더 받는 금액 — 청구서 총액에 더해집니다</span>
+          </label>
           <InputNumber
             style={{ width: 160 }}
             value={etcCost}
@@ -779,7 +787,7 @@ const SettlementPage: IDefaultLayoutPage = () => {
                 </Table.Summary.Row>
                 <Table.Summary.Row>
                   <Table.Summary.Cell index={0} colSpan={9} align="right">
-                    기타비용
+                    기타비용 (발주사 추가 청구)
                   </Table.Summary.Cell>
                   <Table.Summary.Cell index={1} align="right">
                     ₩{(etcCost || 0).toLocaleString()}
@@ -827,7 +835,9 @@ const SettlementPage: IDefaultLayoutPage = () => {
             </Button>
           </div>
           <p className="text-xs text-gray-400 mb-3">
-            지급기준액 = 등급별 기본 진단비(일반 5만/인증 6만/에이전트 6.5만) + 오지·준오지·긴급 추가금 + 기타비용 − 클레임 차감(진단사 페널티). 위 청구 표와 같은 발주사/월 필터 기준입니다.
+            지급기준액 = 등급별 기본 진단비(일반 5만/인증 6만/에이전트 6.5만) + 오지·준오지·긴급 추가금 + 평가사 추가 지급(예약 수정창의 톨비·주차비·인센티브) − 클레임 차감(진단사 페널티). 위 청구 표와 같은 발주사/월 필터 기준입니다.
+            <br />
+            <b className="text-gray-500">위 청구 표의 &ldquo;발주사 추가 청구&rdquo;와는 다른 돈입니다</b> — 이쪽은 회사가 평가사에게 주는 금액입니다.
           </p>
           <Table columns={payrollColumns} dataSource={displayPayrollRows} rowKey="driverId" loading={isLoading} pagination={false} />
         </div>
