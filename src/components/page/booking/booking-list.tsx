@@ -347,6 +347,9 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
   // 발주사 청구액(VAT포함, 원) 직접입력 — 오지/수입차 등 단가표에 고정값이 없는 예외건용.
   // 기본/준오지/긴급은 정산서(settlement.tsx)에서 고정 단가로 자동계산되므로 평소엔 비워둔다.
   const [tempCompanyBillingAmount, setTempCompanyBillingAmount] = useState<number | null>(null);
+  // "발주사 청구액"은 더하는 칸이 아니라 단가를 통째로 바꾸는 칸이라, 4,500원을 더 받으려면
+  // 77,000 + 4,500을 손으로 계산해서 81,500을 적어야 했다. 그 계산을 사람이 하게 두면 안 된다.
+  const [tempBillingAddOn, setTempBillingAddOn] = useState<number | null>(null);
 
   // 주소 수정 — 접수 페이지(/inspection 등)와 동일하게 카카오 키워드검색으로.
   // 평소엔 접혀있다가(현재 주소만 텍스트로 표시) "변경" 눌렀을 때만 검색창이 펼쳐지게 해서
@@ -790,6 +793,7 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
     }
     setTempAgentBonusMemo(record.agentBonusMemo || "");
     setTempCompanyBillingAmount(record.companyBillingAmount ?? null);
+    setTempBillingAddOn(null);
     setIsModalOpen(true);
   };
 
@@ -2894,7 +2898,7 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
 
               <div className="mb-3">
                 <label className="block text-xs font-bold text-gray-400 mb-1">
-                  발주사 청구액 (VAT포함, 원)
+                  발주사 청구액 — 이 건의 <span className="text-gray-600">총액</span> (VAT포함, 원)
                   {editingBooking?.remoteTier === 'remote' && (
                     <span className="ml-1 text-[11px] font-normal text-red-500">오지건 — 단가표상 117,000~127,000원 협의, 직접 입력 필요</span>
                   )}
@@ -2915,11 +2919,51 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                     {tempCompanyBillingAmount != null ? (
                       <>이 건은 <b className="text-gray-800">{tempCompanyBillingAmount.toLocaleString()}원</b>으로 청구됩니다(직접 입력).</>
                     ) : (
-                      <>비워두면 단가표대로 <b className="text-gray-800">{billingListPrice(editingBooking).toLocaleString()}원</b>이 청구됩니다.
-                      더 받으셔야 하면 총액을 직접 적어주세요.</>
+                      <>비워두면 단가표대로 <b className="text-gray-800">{billingListPrice(editingBooking).toLocaleString()}원</b>이 청구됩니다.</>
                     )}
                   </p>
                 )}
+
+                {/* 더할 금액만 적으면 총액은 여기서 계산한다. 사람이 77,000 + 4,500을
+                    손으로 더하게 두면 언젠가 틀린 금액이 청구서에 올라간다. */}
+                {editingBooking && (
+                  <div className="mt-2 flex items-center gap-2 rounded bg-blue-50 px-3 py-2">
+                    <span className="shrink-0 text-[11px] font-bold text-blue-600">여기에 얼마 더 받을지만 적으세요</span>
+                    <InputNumber
+                      style={{ width: 110 }}
+                      size="small"
+                      value={tempBillingAddOn}
+                      onChange={val => setTempBillingAddOn(val)}
+                      placeholder="예: 4500"
+                      min={0}
+                      step={500}
+                      formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
+                    />
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={!tempBillingAddOn}
+                      onClick={() => {
+                        const current = tempCompanyBillingAmount ?? billingListPrice(editingBooking);
+                        setTempCompanyBillingAmount(current + (tempBillingAddOn || 0));
+                        setTempBillingAddOn(null);
+                      }}
+                    >
+                      더하기
+                    </Button>
+                    {tempBillingAddOn ? (
+                      <span className="text-[11px] text-blue-600">
+                        → {((tempCompanyBillingAmount ?? billingListPrice(editingBooking)) + tempBillingAddOn).toLocaleString()}원
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+
+                {/* 한 달치를 몰아서 받는 경우에는 건별로 고치는 것보다 정산 화면이 훨씬 빠르다. */}
+                <p className="mt-1 text-[11px] text-gray-400">
+                  여러 건을 한 번에 더 받으실 거면 <b className="text-gray-600">발주사 정산 &gt; 발주사 추가 청구</b>가 편합니다 —
+                  거기는 적은 금액이 그대로 총액에 더해집니다.
+                </p>
               </div>
             </div>
           )}
