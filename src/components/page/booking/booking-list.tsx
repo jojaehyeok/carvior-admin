@@ -94,6 +94,30 @@ interface INearbyDriver {
 // 등급별 기본 진단비(원) — 진단사 정산(앱 정산내역)의 기준 금액
 const BASE_FEE_BY_TIER: Record<string, number> = { general: 50000, certified: 60000, agent: 65000 };
 
+// 발주사 청구 단가표(VAT포함) — store/settlement.tsx의 computeListPrice와 같은 값이어야 한다.
+// 여기서는 "이 건은 지금 얼마로 청구되는 중인지"를 수정 모달에 보여주는 용도로만 쓴다.
+// 실제 청구서 금액은 정산서(settlement.tsx)가 계산한다 — 이 값은 표시 전용이다.
+const BILLING_BASE_PRICE = 77_000;
+const BILLING_SEMI_REMOTE_OR_URGENT_PRICE = 97_000;
+const BILLING_REMOTE_PRICE = 117_000;
+const BILLING_EXPORT_VIDEO_SURCHARGE = 15_000;
+
+function billingListPrice(b: {
+  remoteTier?: 'semi_remote' | 'remote' | null;
+  isUrgent?: boolean;
+  isExportBooking?: boolean;
+  bundleKey?: string | null;
+  bundleSize?: number;
+}): number {
+  // 묶음 진단은 할증 없이 전 건 기본 단가 — settlement.tsx와 같은 기준.
+  const inBundle = b.bundleKey != null && (b.bundleSize ?? 1) > 1;
+  if (!inBundle && b.remoteTier === 'remote') return BILLING_REMOTE_PRICE;
+  let base = BILLING_BASE_PRICE;
+  if (!inBundle && (b.remoteTier === 'semi_remote' || b.isUrgent)) base = BILLING_SEMI_REMOTE_OR_URGENT_PRICE;
+  if (b.isExportBooking) base += BILLING_EXPORT_VIDEO_SURCHARGE;
+  return base;
+}
+
 interface IBooking {
   id: number;
   carNumber: string;
@@ -2854,10 +2878,61 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
             </Checkbox>
           </div>
 
+          {/*
+            발주사 청구 — 슈퍼관리자 전용.
+
+            원래 이 칸이 "진단사 정산" 섹션 안에 끼어 있었다. 그래서 바로 옆의
+            "기타 비용/인센티브"나 "추가금"에 금액을 넣으면 발주사에도 청구되는 줄 알고
+            넣었다가, 정산서에는 한 푼도 안 올라가는 일이 실제로 있었다(2026-12-02).
+            두 돈은 방향이 반대다 — 하나는 회사가 평가사에게 주는 돈이고,
+            다른 하나는 회사가 발주사에게 받는 돈이다. 섹션을 갈라 둔다.
+          */}
+          {isSuperAdminView && (
+            <div className="border-t pt-4">
+              <p className="text-xs font-bold text-gray-400 mb-1 uppercase tracking-wider">발주사 청구</p>
+              <p className="text-[11px] text-gray-400 mb-3">회사가 발주사에게 <b>받는</b> 금액입니다.</p>
+
+              <div className="mb-3">
+                <label className="block text-xs font-bold text-gray-400 mb-1">
+                  발주사 청구액 (VAT포함, 원)
+                  {editingBooking?.remoteTier === 'remote' && (
+                    <span className="ml-1 text-[11px] font-normal text-red-500">오지건 — 단가표상 117,000~127,000원 협의, 직접 입력 필요</span>
+                  )}
+                </label>
+                <InputNumber
+                  className="w-full"
+                  value={tempCompanyBillingAmount}
+                  onChange={val => setTempCompanyBillingAmount(val)}
+                  placeholder="예: 120000 (오지·수입차 등 협의 금액)"
+                  min={0}
+                  step={1000}
+                  formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
+                />
+                {/* 비워두면 얼마가 청구되는지를 숫자로 보여준다 — "자동계산됩니다"라고만
+                    적어두면 얼마인지 몰라서 더 받아야 할 건을 그냥 넘긴다. */}
+                {editingBooking && (
+                  <p className="mt-1 text-[11px] text-gray-500">
+                    {tempCompanyBillingAmount != null ? (
+                      <>이 건은 <b className="text-gray-800">{tempCompanyBillingAmount.toLocaleString()}원</b>으로 청구됩니다(직접 입력).</>
+                    ) : (
+                      <>비워두면 단가표대로 <b className="text-gray-800">{billingListPrice(editingBooking).toLocaleString()}원</b>이 청구됩니다.
+                      더 받으셔야 하면 총액을 직접 적어주세요.</>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 진단사 정산 — 슈퍼관리자 전용 */}
           {isSuperAdminView && (
             <div className="border-t pt-4">
-              <p className="text-xs font-bold text-gray-400 mb-3 uppercase tracking-wider">진단사 정산</p>
+              <p className="text-xs font-bold text-gray-400 mb-1 uppercase tracking-wider">진단사 정산</p>
+              {/* 이 한 줄이 없어서 기타비를 넣고 발주사에 청구된 줄 알았던 일이 있었다. */}
+              <p className="text-[11px] text-gray-400 mb-3">
+                회사가 평가사에게 <b>주는</b> 금액입니다. 아래 칸들은 <b className="text-gray-500">발주사 청구액과 무관</b>합니다 —
+                발주사에도 더 받으셔야 하면 위 &ldquo;발주사 청구&rdquo;에 따로 적어주세요.
+              </p>
 
               <div className="mb-3">
                 <label className="block text-xs font-bold text-gray-400 mb-1">
@@ -2881,26 +2956,6 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
               </div>
 
               <div className="mb-3">
-                <label className="block text-xs font-bold text-gray-400 mb-1">
-                  발주사 청구액 (VAT포함, 원)
-                  {editingBooking?.remoteTier === 'remote' ? (
-                    <span className="ml-1 text-[11px] font-normal text-red-500">오지건 — 단가표상 117,000~127,000원 협의, 직접 입력 필요</span>
-                  ) : (
-                    <span className="ml-1 text-[11px] font-normal text-gray-400">기본/준오지/긴급은 정산서에서 자동계산되므로 예외건만 입력</span>
-                  )}
-                </label>
-                <InputNumber
-                  className="w-full"
-                  value={tempCompanyBillingAmount}
-                  onChange={val => setTempCompanyBillingAmount(val)}
-                  placeholder="예: 120000 (오지·수입차 등 협의 금액)"
-                  min={0}
-                  step={1000}
-                  formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
-                />
-              </div>
-
-              <div className="mb-3">
                 <label className="block text-xs font-bold text-gray-400 mb-1">기타 비용/인센티브 (원)</label>
                 <InputNumber
                   className="w-full mb-2"
@@ -2916,6 +2971,12 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                   onChange={e => setTempExtraFeeMemo(e.target.value)}
                   placeholder="무엇에 대한 금액인지 메모 (예: 왕복 톨비, 고생하셔서 인센티브 등)"
                 />
+                {/* 금액을 지우고 메모만 남겨두면 넣은 줄 알고 넘어간다 — 실제로 그랬다. */}
+                {!tempExtraFee && tempExtraFeeMemo.trim() && (
+                  <p className="mt-1 text-[11px] font-bold text-red-500">
+                    메모만 있고 금액이 비어 있습니다 — 이대로 저장하면 지급액에 반영되지 않습니다.
+                  </p>
+                )}
               </div>
 
               <div className="mb-3">
@@ -2962,7 +3023,7 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
                   <p className="text-xs text-gray-500 bg-gray-50 rounded px-3 py-2">
                     기본 진단비 {baseFee.toLocaleString()}원 + 추가금 {(tempRemoteBonus || 0).toLocaleString()}원
                     + 기타 {(tempExtraFee || 0).toLocaleString()}원 − 클레임 {(tempClaimDeduction || 0).toLocaleString()}원
-                    {' = '}<b className="text-gray-800">총 {total.toLocaleString()}원</b>
+                    {' = '}<b className="text-gray-800">평가사 지급 총액 {total.toLocaleString()}원</b>
                   </p>
                 );
               })()}
