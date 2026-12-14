@@ -147,6 +147,11 @@ const superAdminMenuData: IMenu[] = [
         link: { path: "/admin/dealers" },
       },
       {
+        id: "bizShops",
+        name: "상사 개설 신청",
+        link: { path: "/admin/biz-shops" },
+      },
+      {
         id: "complianceRecords",
         name: "매매정보 보관 기록(3년)",
         link: { path: "/admin/compliance" },
