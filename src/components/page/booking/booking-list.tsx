@@ -1177,7 +1177,7 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
 
   // BookingSearch가 URL 쿼리로 넘긴 조건을 읽어 클라이언트 필터링
   const filteredData = useMemo(() => {
-    const { searchType, searchText, status, adminMemo, searchDateType, dateStart, dateEnd, contractWriterMissing, registrationPending, unassigned } = router.query;
+    const { searchType, searchText, status, adminMemo, searchDateType, dateStart, dateEnd, contractWriterMissing, registrationPending, unassigned, report } = router.query;
 
     return data.filter((item) => {
       // 검색어 필터
@@ -1210,8 +1210,10 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
       // 취소된 건은 배정할 일이 없으니 뺀다.
       if (unassigned === 'true' && (item.assignedDriverId || item.status === 'CANCELLED')) return false;
 
-      // 리포트 있는 건만 보기 토글 — 진단완료 + carHash(리포트 해시)가 실제로 있는 건만
-      if (reportOnly && !(item.status === 'COMPLETED' && item.carHash)) return false;
+      // 리포트 있는 건만 — 진단완료 + carHash(리포트 해시)가 실제로 있는 건만.
+      // 화면 안의 토글(reportOnly)과 메뉴에서 넘어온 report=true 둘 다 같은 기준으로 건다.
+      // 메뉴만 걸어두고 여기를 안 고치면 눌러도 전체가 나와서 "되는 척"이 된다.
+      if ((reportOnly || report === 'true') && !(item.status === 'COMPLETED' && item.carHash)) return false;
 
       // 매입가 적혀있는 건만 보기 토글
       if (purchasePriceOnly && item.purchasePrice == null) return false;
@@ -2134,6 +2136,11 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
           {router.query.registrationPending === 'true' && (
             <Tag color="green" closable onClose={() => router.push(router.pathname)}>
               등록증 전송 대기 건만 표시 중
+            </Tag>
+          )}
+          {router.query.report === 'true' && (
+            <Tag color="blue" closable onClose={() => router.push(router.pathname)}>
+              리포트 등록된 건만 표시 중
             </Tag>
           )}
           {router.query.unassigned === 'true' && (

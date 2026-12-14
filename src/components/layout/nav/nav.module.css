@@ -12,6 +12,12 @@
   @apply bg-wetasphalt text-white;
 }
 
+/* 지금 보고 있는 화면이 들어있는 그룹의 제목 — 접어 둬도 어디에 있는지 보이게.
+   하위 항목의 진한 활성 표시(.active)와는 구분되는 약한 표시다. */
+.menu>li>a:global(.group-current) {
+  @apply font-bold text-violet-700 bg-violet-50;
+}
+
 .menu :global(.active-check) {
   @apply hidden;
 }
