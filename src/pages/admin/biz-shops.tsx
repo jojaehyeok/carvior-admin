@@ -107,7 +107,13 @@ const BizShopsPage: IDefaultLayoutPage = () => {
 
   const startOpen = (row: OwnerSignup) => {
     openForm.resetFields();
-    openForm.setFieldsValue({ code: suggestCode(row.shopName), name: row.shopName, ownerLoginId: "" });
+    openForm.setFieldsValue({
+      code: suggestCode(row.shopName),
+      name: row.shopName,
+      ownerLoginId: "",
+      // carvior 에 적어 두신 상호도 보통 신청서와 같다 — 같은 값을 제안하고 고치게 둔다.
+      carviorCompany: row.shopName,
+    });
     setOpenTarget(row);
   };
 
@@ -116,7 +122,12 @@ const BizShopsPage: IDefaultLayoutPage = () => {
    *
    * ⚠ 수십 초 걸린다. 중간에 끊겨도 다시 누르면 이어서 한다(중복으로 열리지 않는다).
    */
-  const handleOpen = async (values: { code: string; ownerLoginId: string; name?: string }) => {
+  const handleOpen = async (values: {
+    code: string;
+    ownerLoginId: string;
+    name?: string;
+    carviorCompany?: string;
+  }) => {
     if (!openTarget) return;
     setWorking(true);
     try {
@@ -319,6 +330,13 @@ const BizShopsPage: IDefaultLayoutPage = () => {
             <Input placeholder="anyone.boss" disabled={working} />
           </Form.Item>
           <Form.Item name="name" label="상호" extra="사이드바와 서류에 찍힙니다. 비우시면 신청서의 상사 이름을 그대로 씁니다.">
+            <Input disabled={working} />
+          </Form.Item>
+          <Form.Item
+            name="carviorCompany"
+            label="carvior 소속명"
+            extra="carvior.store 딜러 신청 때 적으신 상호와 똑같아야 합니다. 이 값이 맞으면 직원분들이 카카오로 바로 들어오십니다. 비워 두셔도 상사는 정상으로 열립니다."
+          >
             <Input disabled={working} />
           </Form.Item>
           <div className="flex gap-2 justify-end mt-4">
