@@ -5,17 +5,6 @@ import { Divider, Skeleton, Tag } from "antd";
 import dayjs from "dayjs";
 import { useEffect, useRef, useState } from "react";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  LabelList,
-  ResponsiveContainer,
-  Tooltip as RechartsTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
   AlertCircle,
   Car,
   CheckCircle2,
@@ -26,6 +15,8 @@ import {
   Users,
   UserCheck,
 } from "lucide-react";
+
+import PurchasePerformance, { IMonthlyPurchaseStat } from "@/components/page/index/purchase-performance";
 
 const API = process.env.NEXT_PUBLIC_API_ENDPOINT;
 
@@ -66,13 +57,6 @@ interface Stats {
   generatedAt: string;
 }
 
-interface IMonthlyPurchaseStat {
-  month: string;      // "1월", "2월" 등 표시용 라벨
-  총접수: number;
-  매입성공: number;
-  rate: number;        // 매입성공 / 총접수 * 100 (반올림)
-}
-
 // 계약서 작성자(contractWriter)가 채워진 건 = 매입 성공으로 간주 — 발주사(딜러) 의뢰
 // 건에만 의미가 있는 지표라 구매동행(CARVIOR_INSPECTION) 건은 집계에서 제외한다.
 function buildMonthlyPurchaseStats(bookings: { createdAt: string; contractWriter?: string | null; source?: string }[]): IMonthlyPurchaseStat[] {
@@ -94,18 +78,6 @@ function buildMonthlyPurchaseStats(bookings: { createdAt: string; contractWriter
       매입성공: success,
       rate: total > 0 ? Math.round((success / total) * 100) : 0,
     }));
-}
-
-// dataKey="rate"로 LabelList를 붙이면 recharts가 그 바에 해당하는 값을 value로 직접
-// 넘겨준다 — 이전엔 index로 data 배열을 직접 찾았는데, 그 매칭이 어긋나 엉뚱한 달의
-// rate(대개 0)를 표시하는 문제가 있었다. value를 그대로 쓰면 항상 정확히 대응된다.
-function PurchaseRateLabel({ x, y, width, value }: any) {
-  if (value == null) return null;
-  return (
-    <text x={x + width / 2} y={y - 8} textAnchor="middle" fontSize={12} fontWeight={700} fill="#0b0b0b">
-      {value}%
-    </text>
-  );
 }
 
 const STATUS_CONFIG: Record<string, { color: string; label: string }> = {
@@ -456,25 +428,9 @@ const IndexPage: IDefaultLayoutPage = () => {
             </div>
           </div>
 
-          {/* 매입권 성공율 — 계약서 작성자가 채워진 건을 매입 성공으로 집계한 월별 추이 */}
+          {/* 매입 성과 분석 — 접수 대비 계약서 작성 완료(매입 성공)의 월별 추이 */}
           {monthlyPurchaseStats && monthlyPurchaseStats.length > 0 && (
-            <div className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm mb-6">
-              <p className="text-sm font-bold text-gray-700 mb-1">매입권 성공율 (최근 6개월)</p>
-              <p className="text-xs text-gray-400 mb-4">월별 총 접수 건수 대비 계약서 작성 완료(매입 성공) 건수</p>
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={monthlyPurchaseStats} margin={{ top: 24, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="#e1e0d9" />
-                  <XAxis dataKey="month" tick={{ fontSize: 12, fill: "#898781" }} axisLine={{ stroke: "#c3c2b7" }} tickLine={false} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#898781" }} axisLine={false} tickLine={false} />
-                  <RechartsTooltip formatter={(value: any, name: any) => [`${value}건`, name]} labelFormatter={(label: any) => `${label} 접수`} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="총접수" fill="#2a78d6" radius={[4, 4, 0, 0]} maxBarSize={40} />
-                  <Bar dataKey="매입성공" fill="#008300" radius={[4, 4, 0, 0]} maxBarSize={40}>
-                    <LabelList dataKey="rate" content={PurchaseRateLabel} />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <PurchasePerformance data={monthlyPurchaseStats} />
           )}
 
           <Divider />
