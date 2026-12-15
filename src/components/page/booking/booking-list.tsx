@@ -1555,6 +1555,18 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
   const canConfirmBilling = isSuperAdminView || !!session?.user?.canConfirmBilling;
   // 구전은 계약금/매입가와 달리 애니원모터스 계정이면(사무장 권한 여부와 무관하게) 누구나 토글 가능
   const canConfirmOldDealerFee = canConfirmBilling || isAnyoneMotors;
+  /*
+    매입·계약 금액(계약금·잔금·구전·계약 확인)을 고칠 수 있는 사람.
+
+    전에는 상세를 연 사람이면 누구나 — 발주사 계정 포함 — 매입가와 구전을 바꿀 수 있었다.
+    목록의 "확인 완료" 토글만 canConfirmBilling 으로 막혀 있어서, 정작 금액 자체는
+    아무나 덮어쓸 수 있는 상태였다.
+
+    숨기지 않고 읽기 전용으로 둔다 — 애니원 사무장처럼 이 칸을 실제로 쓰는 사람이 있어서
+    감추면 업무가 멈추고, 금액이 안 보이면 "값이 비어 있나" 하고 전화가 온다.
+    판별 집합은 구전과 똑같이 둔다(canConfirmBilling 또는 애니원).
+  */
+  const canEditContractMoney = canConfirmOldDealerFee;
 
   // "관리(상세)" 컬럼은 없앴다 — 이제 행 아무 데나 누르면 상세가 열린다.
   // 누르면 뭔가 동작하는 칸(버튼·입력칸·리포트 링크 등)은 행 클릭을 막아둔다(onRow 참고).
@@ -3209,6 +3221,7 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
                   className="w-full"
                   value={tempContractDeposit}
                   onChange={val => setTempContractDeposit(val)}
+                  disabled={!canEditContractMoney}
                   placeholder="계약금"
                   min={0}
                   formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
@@ -3218,6 +3231,7 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
                   className="w-full"
                   value={tempContractBalance}
                   onChange={val => setTempContractBalance(val)}
+                  disabled={!canEditContractMoney}
                   placeholder="잔금"
                   min={0}
                   formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
@@ -3226,6 +3240,11 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
               <p className="text-xs text-gray-400 mt-1">
                 합계: {((tempContractDeposit || 0) + (tempContractBalance || 0)).toLocaleString()}만원
               </p>
+              {!canEditContractMoney && (
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  매입·계약 금액은 청구 확인 권한이 있는 계정만 고칠 수 있습니다. (보기 전용)
+                </p>
+              )}
             </div>
 
             {/* 구전 금액 */}
@@ -3235,6 +3254,7 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
                 className="w-full"
                 value={tempOldDealerFee}
                 onChange={val => setTempOldDealerFee(val)}
+                disabled={!canEditContractMoney}
                 placeholder="예: 50"
                 min={0}
                 formatter={val => val ? `${Number(val).toLocaleString()}` : ''}
@@ -3248,9 +3268,12 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
               차량 이전 완료
             </Checkbox>
 
+            {/* 계약 확인은 금액을 확정하는 행위라 금액 칸과 같은 권한으로 묶는다.
+                차량 이전 완료는 현장 진행 상황이라 그대로 열어 둔다. */}
             <Checkbox
               className="ml-4"
               checked={tempContractConfirmed}
+              disabled={!canEditContractMoney}
               onChange={e => setTempContractConfirmed(e.target.checked)}
             >
               계약 확인 완료
