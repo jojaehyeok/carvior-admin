@@ -10,8 +10,10 @@
   margin: 12px 0;
 }
 
+/* 검색창과 목록 사이 여백을 줄였다 — 한 화면에 들어오는 신청 건수가 그만큼 늘어난다.
+   바깥 간격은 페이지가 gap 으로 잡으므로 여기서 또 margin 을 주지 않는다. */
 .search-form {
-  @apply px-5 my-5 bg-gray-100 rounded-lg pt-5 pb-2 block sm:grid gap-x-3 border border-gray-200;
+  @apply px-5 my-0 bg-gray-100 rounded-lg pt-4 pb-1 block sm:grid gap-x-3 border border-gray-200;
 }
 
 .search-form :global(.ant-form-item-label) {

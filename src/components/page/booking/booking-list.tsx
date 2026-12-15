@@ -3,6 +3,7 @@
 import DefaultTable from "@/components/shared/ui/default-table";
 import ListingReference, { IListingData } from './listing-reference';
 import DefaultTableBtn from "@/components/shared/ui/default-table-btn";
+import type { IBookingCounts } from "./booking-status-summary";
 import { ISO8601DateTime } from "@/types/common";
 import { Alert, Button, Calendar, Checkbox, DatePicker, Image, Input, InputNumber, Modal, Popconfirm, Popover, Segmented, Select, Spin, Switch, Tag, Tooltip, message } from "antd";
 import { ColumnsType } from "antd/es/table";
@@ -40,6 +41,48 @@ const isReportEditExpired = (record: { firstCompletedAt?: string | null }) => {
 
 // 컬럼을 구분하는 이름 — key가 있으면 key, 없으면 제목을 쓴다(저장된 순서와 대조할 때 기준).
 const colKey = (col: { key?: React.Key; title?: unknown }) => String(col.key ?? col.title ?? '');
+
+/*
+  기본 열 순서 — 검차 관리에 필요한 것이 먼저 오게 한다.
+
+  전에는 금액·계약 칸(계약금·매입가·구전·계약서 작성자)이 상태·일정보다 왼쪽에 있어서,
+  "오늘 누가 어디로 가는지"를 보려면 가로로 한참 밀어야 했다. 그 일을 하루에도 몇 번씩
+  한다.
+
+  여기 없는 열은 이 뒤에 원래 순서대로 붙는다 — 권한이나 발주사에 따라 나타나는 열이
+  있어서 전부 적을 수가 없고, 적어 두면 새 열이 생길 때마다 여기를 고쳐야 한다.
+
+  ⚠ 사용자가 직접 바꿔 둔 순서가 있으면 그게 이긴다. 각자 보는 방식이 다르고,
+    맞춰 둔 걸 배포 때마다 되돌리면 그게 더 거슬린다.
+*/
+const DEFAULT_COLUMN_ORDER = [
+  "신청번호",
+  "진단일시",      // 검차 예정 일시 — 일정 미확정 뱃지도 이 칸에 같이 뜬다
+  "차량번호",
+  "차량명",
+  "출처",          // 발주사
+  "표시",          // 검차 유형(구매동행·비대면)·입금대기·오지 뱃지
+  "방문 지역",
+  "배정 진단사",
+  "상태",
+  "진단 리포트",
+  "관리",
+];
+
+/*
+  방문 주소에서 지역만 뽑는다.
+
+  목록에서 필요한 건 "어디로 가는 건인지"지 전체 주소가 아니다. 전체를 넣으면 한 줄이
+  표를 가로로 밀어내서 다른 칸이 안 보인다 — 전체 주소는 상세에서 본다.
+
+  행정구역 이름이 두 토막("경기 안양시")인 경우가 많아 앞 두 단어를 쓴다. 한 단어뿐이면
+  (세종특별자치시 등) 그것만 쓴다.
+*/
+const regionOf = (address?: string | null): string => {
+  const parts = String(address ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  return parts.slice(0, 2).join(' ');
+};
 
 // 탁송 가능 여부 — 평가사가 진단 현장에서 앱으로 표시한 값. 배차 담당자가 목록만 보고
 // 로드(탁송) 차량을 보낼 수 있는 건인지 바로 판단하라고 뱃지로 띄운다.
@@ -216,9 +259,16 @@ interface IBooking {
 interface BookingListProps {
   /** SUPER_ADMIN이면 null, COMPANY_ADMIN이면 발주사 ID (예: 'anyone-motors') */
   companyFilter?: string | null;
+  /**
+   * 상태별 건수를 위로 올려보낸다 — 요약 바가 검색창 위에 있어서 형제 컴포넌트다.
+   *
+   * 요약 바가 직접 세지 않는 이유: 그러면 같은 전체 목록을 두 번 받게 된다.
+   * 목록 API 는 페이징이 없어 전건을 통째로 내려주므로 두 번은 그냥 두 배다.
+   */
+  onCounts?: (counts: IBookingCounts) => void;
 }
 
-const BookingList = ({ companyFilter }: BookingListProps) => {
+const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
   const { data: session } = useSession();
   const router = useRouter();
   const [data, setData] = useState<IBooking[]>([]);
@@ -1175,16 +1225,72 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
     CANCELLED: { color: "red", label: "취소" },
   };
 
+  /*
+    상태 요약 한 칸의 기준.
+
+    요약 바의 숫자와 목록 필터가 같은 함수를 쓰게 한다. 각자 조건을 적어 두면
+    언젠가 한쪽만 고치고, 그러면 숫자와 목록이 어긋난다.
+  */
+  const matchesSummary = useCallback((item: IBooking, key: string): boolean => {
+    switch (key) {
+      // 접수는 됐는데 담당 평가사가 아직 없는 건.
+      // (PENDING 이면 이미 취소가 아니므로 따로 거르지 않는다 — 취소는 CANCELLED 다.)
+      case 'unassigned': return item.status === 'PENDING' && !item.assignedDriverId;
+      // 날짜를 못 잡고 받은 건 — 평가사가 가기 전에 사람이 일정을 맞춰야 한다.
+      case 'unconfirmed': return !!item.unconfirmed && item.status !== 'CANCELLED';
+      case 'progress':   return item.status === 'ASSIGNED';
+      case 'completed':  return item.status === 'COMPLETED';
+      // 리포트가 실제로 붙은 건. 완료의 부분집합이라 숫자가 겹치는 게 정상이다.
+      case 'reported':   return item.status === 'COMPLETED' && !!item.carHash;
+      case 'cancelled':  return item.status === 'CANCELLED';
+      default: return true;
+    }
+  }, []);
+
+  /*
+    요약 바에 올려보낼 건수.
+
+    ⚠ 검색·기간 조건이 걸린 뒤의 수가 아니라 받아온 전체 기준이다. 기간을 좁힌 뒤에도
+      "전체 미배정이 몇 건인지"가 보여야 놓치지 않는다.
+  */
+  useEffect(() => {
+    if (!onCounts) return;
+    onCounts({
+      all: data.length,
+      unassigned: data.filter((d) => matchesSummary(d, 'unassigned')).length,
+      unconfirmed: data.filter((d) => matchesSummary(d, 'unconfirmed')).length,
+      progress: data.filter((d) => matchesSummary(d, 'progress')).length,
+      completed: data.filter((d) => matchesSummary(d, 'completed')).length,
+      reported: data.filter((d) => matchesSummary(d, 'reported')).length,
+      cancelled: data.filter((d) => matchesSummary(d, 'cancelled')).length,
+    });
+  }, [data, onCounts, matchesSummary]);
+
   // BookingSearch가 URL 쿼리로 넘긴 조건을 읽어 클라이언트 필터링
   const filteredData = useMemo(() => {
-    const { searchType, searchText, status, adminMemo, searchDateType, dateStart, dateEnd, contractWriterMissing, registrationPending, unassigned, report } = router.query;
+    const {
+      searchType, searchText, status, adminMemo, searchDateType, dateStart, dateEnd,
+      contractWriterMissing, registrationPending, unassigned, report, summary,
+      source, requestType, assignedDriverName, assigned, scheduleConfirmed, hasReport,
+    } = router.query;
 
     return data.filter((item) => {
-      // 검색어 필터
-      if (searchText && searchType) {
+      /*
+        통합 검색.
+
+        searchType 이 'all' 이면 여러 칸을 한 번에 훑는다 — 전화번호 뒷자리만 아는 것처럼
+        "어디 있는지 모를 때"가 실제로 가장 흔하다. 특정 칸을 고르면 전처럼 그 칸만 본다.
+      */
+      if (searchText) {
         const text = String(searchText).toLowerCase();
-        const field = item[searchType as keyof IBooking];
-        if (!String(field ?? '').toLowerCase().includes(text)) return false;
+        const hit = (v: unknown) => String(v ?? '').toLowerCase().includes(text);
+        if (!searchType || searchType === 'all') {
+          const any = hit(item.id) || hit(item.carNumber) || hit(item.carModel) || hit(item.dealerName)
+            || hit(item.carOwner) || hit(item.contact) || hit(item.assignedDriverName);
+          if (!any) return false;
+        } else if (!hit(item[searchType as keyof IBooking])) {
+          return false;
+        }
       }
 
       // 상태 필터 (체크박스 복수 선택)
@@ -1197,6 +1303,24 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
       if (adminMemo) {
         if (!item.adminMemo?.toLowerCase().includes(String(adminMemo).toLowerCase())) return false;
       }
+
+      /*
+        상세 필터.
+
+        ⚠ 여기 없는 조건을 검색 폼에만 넣으면 "고르는 척만 하는 필터"가 된다 —
+          눌러도 목록이 안 바뀌는데 아무도 그게 버그인 줄 모른다.
+      */
+      if (source && item.source !== source) return false;
+      if (requestType && item.requestType !== requestType) return false;
+      if (assignedDriverName && item.assignedDriverName !== assignedDriverName) return false;
+      if (assigned === 'yes' && !item.assignedDriverId) return false;
+      if (assigned === 'no' && item.assignedDriverId) return false;
+      // unconfirmed 는 "일정이 아직 안 잡힌 건"이라 확정 여부와 뒤집힌 값이다.
+      if (scheduleConfirmed === 'yes' && item.unconfirmed) return false;
+      if (scheduleConfirmed === 'no' && !item.unconfirmed) return false;
+      // 리포트는 진단이 끝나고 해시가 붙었을 때만 "등록됨"이다.
+      if (hasReport === 'yes' && !(item.status === 'COMPLETED' && item.carHash)) return false;
+      if (hasReport === 'no' && item.status === 'COMPLETED' && item.carHash) return false;
 
       // 날짜 필터
       if (dateStart || dateEnd) {
@@ -1215,6 +1339,15 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
       // 메뉴만 걸어두고 여기를 안 고치면 눌러도 전체가 나와서 "되는 척"이 된다.
       if ((reportOnly || report === 'true') && !(item.status === 'COMPLETED' && item.carHash)) return false;
 
+      /*
+        상태 요약에서 누른 조건.
+
+        기준은 booking-status-summary 의 집계와 반드시 같아야 한다 — 다르면 "미배정 3건"을
+        눌렀는데 2건이 나오는, 설명할 수 없는 화면이 된다. 그래서 두 곳 모두
+        matchesSummary() 한 함수를 쓴다.
+      */
+      if (summary && !matchesSummary(item, String(summary))) return false;
+
       // 매입가 적혀있는 건만 보기 토글
       if (purchasePriceOnly && item.purchasePrice == null) return false;
 
@@ -1231,7 +1364,7 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
 
       return true;
     });
-  }, [data, router.query, reportOnly, purchasePriceOnly]);
+  }, [data, router.query, reportOnly, purchasePriceOnly, matchesSummary]);
 
   // 월 구분은 "언제 가는 건인지"가 기준이라 진단일시를 쓰고, 아직 일정이 없으면 접수일로 대신한다.
   const monthKeyOf = useCallback((item: IBooking) => {
@@ -1319,6 +1452,39 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
   // "관리(상세)" 컬럼은 없앴다 — 이제 행 아무 데나 누르면 상세가 열린다.
   // 누르면 뭔가 동작하는 칸(버튼·입력칸·리포트 링크 등)은 행 클릭을 막아둔다(onRow 참고).
   let columns: ColumnsType<IBooking> = [
+    {
+      /*
+        신청번호 — 전화로 "몇 번 건이요"를 주고받을 때 필요한데 목록에 없었다.
+        화면에서 찾을 수 없으니 차량번호로 부를 수밖에 없었고, 같은 차가 두 번
+        들어온 경우엔 그마저 안 통했다.
+      */
+      title: "신청번호",
+      dataIndex: "id",
+      align: "center",
+      width: 80,
+      sorter: (a, b) => a.id - b.id,
+      render: (value: number, record: IBooking) => (
+        <button
+          onClick={(e) => { e.stopPropagation(); openModal(record); }}
+          className="font-mono text-xs text-gray-500 hover:text-violet-600 hover:underline"
+        >
+          #{value}
+        </button>
+      ),
+    },
+    {
+      // 배차는 "어디로 가는 건인지"로 묶어 생각한다 — 전체 주소는 상세에서 본다.
+      title: "방문 지역",
+      key: "region",
+      align: "center",
+      width: 110,
+      render: (_: unknown, record: IBooking) => {
+        const region = regionOf(record.address);
+        return region
+          ? <span className="text-xs text-gray-600" title={record.address}>{region}</span>
+          : <span className="text-gray-300">-</span>;
+      },
+    },
     {
       title: "차량번호",
       dataIndex: "carNumber",
@@ -2021,11 +2187,15 @@ const BookingList = ({ companyFilter }: BookingListProps) => {
     }
   }
 
-  // 진단일시를 맨 앞으로 — 배차는 "언제 가는 건인지"부터 보기 때문에 제일 왼쪽이 자연스럽다.
-  // (사용자가 순서를 직접 바꿔두면 아래 columnOrder가 그 순서를 덮어쓴다)
-  {
-    const visitIdx = columns.findIndex(c => String((c as { title?: unknown }).title ?? '') === '진단일시');
-    if (visitIdx > 0) columns = [columns[visitIdx], ...columns.filter((_, i) => i !== visitIdx)];
+  // (진단일시를 맨 앞으로 올리던 블록은 DEFAULT_COLUMN_ORDER 가 대신한다 —
+  //  두 곳에서 순서를 건드리면 서로 덮어써서 결과를 예측할 수 없다.)
+
+  // 사용자가 따로 맞춰 둔 게 없으면 기본 순서를 쓴다.
+  if (!columnOrder || columnOrder.length === 0) {
+    const keyed = new Map(columns.map(c => [colKey(c), c]));
+    const front = DEFAULT_COLUMN_ORDER.map(k => keyed.get(k)).filter(Boolean) as typeof columns;
+    const rest = columns.filter(c => !DEFAULT_COLUMN_ORDER.includes(colKey(c)));
+    columns = [...front, ...rest];
   }
 
   // 사용자가 바꿔둔 컬럼 순서가 있으면 그대로 적용한다.
