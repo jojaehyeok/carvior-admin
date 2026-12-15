@@ -1324,7 +1324,13 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
 
       // 날짜 필터
       if (dateStart || dateEnd) {
-        const dateField = searchDateType === 'preferredDate' ? item.preferredDateTime : item.createdAt;
+        const dateField =
+          searchDateType === 'preferredDate' ? item.preferredDateTime
+          // 완료일은 평가사가 처음 완료로 바꾼 시각이다. 나중에 리포트를 고쳐도 안 움직인다.
+          : searchDateType === 'completedAt' ? item.firstCompletedAt
+          : item.createdAt;
+        // 완료일로 보는데 아직 안 끝난 건은 날짜 자체가 없다 — 범위에 안 들어가야 한다.
+        if (!dateField) return false;
         const itemDate = dayjs(dateField).format('YYYY-MM-DD');
         if (dateStart && itemDate < String(dateStart)) return false;
         if (dateEnd && itemDate > String(dateEnd)) return false;
@@ -2515,7 +2521,28 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
       </div>
 
       <Modal
-        title={`진단 관리 - ${editingBooking?.carNumber}`}
+        /*
+          제목에 신청번호를 같이 띄운다.
+
+          전화로 "몇 번 건이요"를 주고받는데 상세를 열어도 번호가 어디에도 없었다 —
+          같은 차가 두 번 들어온 경우엔 차량번호로도 구분이 안 된다.
+        */
+        title={
+          editingBooking ? (
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="font-mono text-sm text-gray-400">#{editingBooking.id}</span>
+              <span>{editingBooking.carNumber}</span>
+              {editingBooking.carModel && (
+                <span className="text-sm font-normal text-gray-400">{editingBooking.carModel}</span>
+              )}
+              {editingBooking.createdAt && (
+                <span className="text-xs font-normal text-gray-400">
+                  접수 {String(editingBooking.createdAt).replace('T', ' ').slice(0, 16)}
+                </span>
+              )}
+            </div>
+          ) : '검차 신청 상세'
+        }
         open={isModalOpen}
         onOk={handleUpdate}
         onCancel={() => setIsModalOpen(false)}
@@ -2645,6 +2672,25 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
                 </div>
               )}
             </div>
+            {/*
+              일정 확정 여부를 글자로도 적는다.
+
+              ⚠ 지금 시스템에는 날짜 칸이 preferredDateTime 하나뿐이다. 고객이 요청한
+                시각과 평가사가 확정한 시각이 같은 칸을 쓰므로, 일정이 바뀌면 원래
+                요청이 덮어써져 사라진다. 그래서 여기서 "요청 일시"와 "확정 일시"를
+                나눠 보여줄 수가 없다 — 없는 걸 있는 척하면 더 나쁘다.
+                두 시각을 나누려면 컬럼을 하나 더 만들어야 한다(4단계).
+            */}
+            {editingBooking?.unconfirmed ? (
+              <div className="rounded-lg border border-fuchsia-200 bg-fuchsia-50 px-3 py-2 text-[11px] leading-relaxed text-fuchsia-800">
+                <b>일정 미확정</b> — 날짜를 못 잡고 받은 건입니다. 평가사가 가기 전에 고객과 일정을 맞춰야 합니다.
+                {editingBooking.unconfirmedReason && (
+                  <span className="block mt-0.5 text-fuchsia-600">사유: {editingBooking.unconfirmedReason}</span>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-gray-400">일정 확정됨 — 아래 시각으로 방문합니다.</p>
+            )}
             {isSuperAdminView ? (
               <div className="flex items-center gap-2">
                 <label className="text-gray-500 shrink-0">진단시작시간</label>
@@ -3273,8 +3319,62 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
             </div>
           )}
 
+          {/*
+            리포트·서류.
+
+            전에는 목록에만 있어서, 상세를 열어 둔 채로는 리포트를 못 열었다 — 창을 닫고
+            목록에서 그 줄을 다시 찾아야 했다.
+
+            ⚠ 버튼이 꺼져 있으면 왜 꺼졌는지 같이 적는다. 이유 없이 회색이면 고장인지
+              아직 때가 아닌지 알 수 없고, 그러면 전화가 온다.
+          */}
+          {editingBooking && (
+            <div className="border-t pt-4">
+              <p className="text-xs font-bold text-gray-400 mb-2 uppercase tracking-wider">리포트 · 서류</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="small"
+                  type="primary"
+                  ghost
+                  disabled={editingBooking.status !== 'COMPLETED' || !editingBooking.carHash}
+                  icon={<Eye size={14} />}
+                  onClick={() => window.open(`/report/${editingBooking.carHash}`, '_blank')}
+                >
+                  리포트 보기
+                </Button>
+                <Button
+                  size="small"
+                  disabled={editingBooking.status !== 'COMPLETED'}
+                  loading={loadingRegId === editingBooking.id}
+                  icon={<FileText size={14} />}
+                  onClick={() => handleViewRegistration(editingBooking)}
+                >
+                  등록증 보기
+                </Button>
+                <Button
+                  size="small"
+                  disabled={editingBooking.status !== 'COMPLETED' || isReportEditExpired(editingBooking)}
+                  icon={<PenSquare size={14} />}
+                  onClick={() => router.push(`/report/edit?bookingId=${editingBooking.id}`)}
+                >
+                  {isReportEditExpired(editingBooking) ? '수정마감' : '리포트 수정'}
+                </Button>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1.5">
+                {editingBooking.status !== 'COMPLETED'
+                  ? '검차가 아직 끝나지 않아 리포트를 열 수 없습니다.'
+                  : !editingBooking.carHash
+                    ? '검차는 끝났지만 리포트가 아직 등록되지 않았습니다.'
+                    : isReportEditExpired(editingBooking)
+                      ? '리포트 수정 기간이 지났습니다. 보기만 가능합니다.'
+                      : '리포트가 등록되어 있습니다.'}
+              </p>
+            </div>
+          )}
+
           {/* 관리자 메모 */}
-          <div>
+          <div className="border-t pt-4">
+            <p className="text-xs font-bold text-gray-400 mb-2 uppercase tracking-wider">메모</p>
             <label className="block text-xs font-bold text-gray-400 mb-1">관리자 메모</label>
             <Input.TextArea value={tempMemo} onChange={e => setTempMemo(e.target.value)} rows={3} placeholder="진단사에게 전달할 내용을 입력하세요." />
           </div>

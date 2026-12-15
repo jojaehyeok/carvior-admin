@@ -120,6 +120,7 @@ const BookingSearch = () => {
             <Select dropdownMatchSelectWidth={false}>
               <Select.Option value="createdAt">접수일</Select.Option>
               <Select.Option value="preferredDate">검차 예정일</Select.Option>
+              <Select.Option value="completedAt">완료일</Select.Option>
             </Select>
           </Form.Item>
           <Form.Item name="searchDatePeriod">
