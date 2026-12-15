@@ -9,6 +9,7 @@ import NewBookingAnnouncer from "./new-booking-announcer";
 import PageHeader from "./page-header";
 import Profile from "./profile";
 import Sidebar from "./sidebar";
+import { useEmbedMode } from "@/lib/embedMode";
 
 export interface IPageHeader {
   title: string;
@@ -24,6 +25,7 @@ interface IDefaultLayoutProps {
 }
 
 const DefaultLayout = ({ Page, ...props }: IDefaultLayoutProps) => {
+  const embed = useEmbedMode();
   const [isShowSidebar, setIsShowSidebar] = useState(true);
   const [isShowPopupMenu, setIsShowPopupMenu] = useState(false);
   const router = useRouter();
@@ -48,6 +50,22 @@ const DefaultLayout = ({ Page, ...props }: IDefaultLayoutProps) => {
   useEffect(() => {
     setActive(false);
   }, [router.asPath, setActive]);
+
+  /*
+    비즈 안에 끼워져 있으면 우리 왼쪽 메뉴를 그리지 않는다 — 비즈 메뉴와 두 줄이 된다.
+    새 접수 알림(NewBookingAnnouncer)도 빼 둔다. 비즈 창 안에서 소리가 나면 어느
+    화면이 우는 건지 알 수 없다.
+  */
+  if (embed) {
+    return (
+      <div className="h-full overflow-auto">
+        {Page.pageHeader ? <PageHeader value={Page.pageHeader} /> : null}
+        <section className="px-5 pb-5 sm:px-8">
+          <Page {...props} />
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -50,6 +50,29 @@ async function fetchSuperAdminToken(): Promise<string | null> {
   }
 }
 
+/**
+ * carvior-back 이 돌려준 관리자 정보를 대시보드 세션 모양으로 옮긴다.
+ *
+ * 비밀번호로 들어오는 길과 표로 들어오는 길이 **같은 모양**이어야 한다. 따로 적어
+ * 두면 한쪽에만 칸이 늘어나고, 그쪽 계정만 조용히 권한을 잃는다.
+ */
+function toAdminUser(user: any) {
+  return {
+    id: String(user.id),
+    login: user.email,
+    name: user.name,
+    email: user.email,
+    image: "",
+    role: user.company ? "COMPANY_ADMIN" : "SUPER_ADMIN",
+    company: user.company ?? null,
+    logoUrl: user.logoUrl ?? null,
+    canConfirmBilling: !!user.canConfirmBilling,
+    isPurchaseTeam: !!user.isPurchaseTeam,
+    // 백엔드 JWT. AdminGuard 가 이걸로 신원을 확인한다.
+    apiToken: typeof user.token === "string" ? user.token : null,
+  };
+}
+
 const credentialsProviderOption: CredentialsConfig<{}> = {
   type: "credentials",
   id: "login-credentials",
@@ -60,6 +83,30 @@ const credentialsProviderOption: CredentialsConfig<{}> = {
   },
   async authorize(credentials: Record<string, unknown> | undefined) {
     if (!credentials) return null;
+
+    /*
+      비즈에서 발주사 패널로 넘어오는 길.
+
+      비밀번호 대신 90초짜리 표를 들고 온다. 발주사 계정은 상사를 열 때 자동으로
+      만들어지는데 비밀번호가 더미라 원래 로그인이 안 된다 — 그 계정으로 들어가는
+      유일한 길이 이 표다. 이 코드는 서버에서만 돌아서 표가 브라우저로 새지 않는다.
+    */
+    const panelTicket = typeof credentials.panelTicket === "string" ? credentials.panelTicket : "";
+    if (panelTicket) {
+      try {
+        const res = await fetch(`${process.env.NEXT_PUBLIC_API_ENDPOINT}/biz/panel-login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: panelTicket }),
+        });
+        if (!res.ok) return null;
+        const user = await res.json();
+        if (user?.role !== "admin") return null;
+        return toAdminUser(user);
+      } catch {
+        return null;
+      }
+    }
 
     const username = credentials.username as string;
     const password = credentials.password as string;
@@ -98,16 +145,7 @@ const credentialsProviderOption: CredentialsConfig<{}> = {
       if (user?.role !== "admin") return null; // 관리자 권한이 아니면 대시보드 로그인 불가
 
       return {
-        id: String(user.id),
-        login: user.email,
-        name: user.name,
-        email: user.email,
-        image: "",
-        role: user.company ? "COMPANY_ADMIN" : "SUPER_ADMIN",
-        company: user.company ?? null,
-        logoUrl: user.logoUrl ?? null,
-        canConfirmBilling: !!user.canConfirmBilling,
-        isPurchaseTeam: !!user.isPurchaseTeam,
+        ...toAdminUser(user),
         // 백엔드가 로그인 응답에 같이 주는 JWT(users.service.ts의 issueToken).
         // 지금까지는 버리고 있었는데, carvior-back의 관리자 전용 엔드포인트(AdminGuard)가
         // 이걸로 신원을 확인한다. NextAuth 세션 토큰은 대시보드 자기 시크릿으로 서명돼서
