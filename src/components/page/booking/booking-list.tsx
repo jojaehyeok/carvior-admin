@@ -134,6 +134,47 @@ interface INearbyDriver {
   regionMatch: boolean;
 }
 
+/** 예약 변경 이력 한 줄 — GET /external/request/:id/change-logs */
+interface IChangeLog {
+  id: number;
+  field: string;
+  beforeValue: string | null;
+  afterValue: string | null;
+  actor: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+// 서버가 남기는 필드 이름(TRACKED_FIELDS)과 1:1로 맞춰야 한다. 서버에서 필드를 늘리면 여기도 늘린다.
+const CHANGE_LOG_FIELD_LABEL: Record<string, string> = {
+  status: "상태",
+  assignedDriver: "배정 진단사",
+  preferredDateTime: "검차 일시",
+  unconfirmed: "일정 미확정",
+};
+
+const CHANGE_LOG_STATUS_LABEL: Record<string, string> = {
+  PENDING: "미배정",
+  ASSIGNED: "배정됨",
+  COMPLETED: "검차 완료",
+  CANCELLED: "취소",
+};
+
+/** 이력 값 표시 — 상태 코드는 한글로, 빈 값은 "없음"으로. 원문을 모르는 값은 그대로 보여준다. */
+function changeLogValue(field: string, value: string | null): string {
+  if (value === null || value === "") return "없음";
+  if (field === "status") return CHANGE_LOG_STATUS_LABEL[value] ?? value;
+  if (field === "unconfirmed") return value === "true" ? "미확정" : "확정";
+  return value;
+}
+
+function formatChangeLogTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 // 등급별 기본 진단비(원) — 진단사 정산(앱 정산내역)의 기준 금액
 const BASE_FEE_BY_TIER: Record<string, number> = { general: 50000, certified: 60000, agent: 65000 };
 
@@ -287,6 +328,12 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
   const [draggingColKey, setDraggingColKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ key: string; side: 'left' | 'right' } | null>(null);
   const columnOrderStorageKey = `booking-column-order:${session?.user?.login ?? 'guest'}`;
+  // 숨긴 열 — 29개가 넘어서 쓰는 사람마다 필요한 칸이 다르다. 순서와 같은 방식으로 계정별 저장.
+  const [hiddenCols, setHiddenCols] = useState<string[]>([]);
+  const hiddenColsStorageKey = `booking-hidden-columns:${session?.user?.login ?? 'guest'}`;
+  // 페이지당 건수도 기억한다 — 200건으로 바꿔 놔도 새로고침하면 50으로 돌아가 매번 다시 눌렀다.
+  const [pageSize, setPageSize] = useState(50);
+  const pageSizeStorageKey = `booking-page-size:${session?.user?.login ?? 'guest'}`;
 
   useEffect(() => {
     try {
@@ -296,6 +343,24 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
       setColumnOrder(null);
     }
   }, [columnOrderStorageKey]);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(hiddenColsStorageKey);
+      const parsed = saved ? JSON.parse(saved) : [];
+      setHiddenCols(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch {
+      setHiddenCols([]);
+    }
+  }, [hiddenColsStorageKey]);
+
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem(pageSizeStorageKey));
+      // 저장된 값이 선택지에 없으면 무시한다 — 손으로 고친 값이 들어와도 표가 깨지지 않게.
+      if ([20, 50, 100, 200].includes(saved)) setPageSize(saved);
+    } catch {}
+  }, [pageSizeStorageKey]);
 
   // 끌어다 놓은 컬럼을 표시된 자리(대상 컬럼의 왼쪽/오른쪽)로 옮긴다.
   const moveColumn = (fromKey: string, toKey: string, side: 'left' | 'right', currentKeys: string[]) => {
@@ -307,6 +372,16 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
     const to = next.indexOf(toKey);
     if (to === -1) return;
     next.splice(side === 'left' ? to : to + 1, 0, fromKey);
+    // currentKeys 는 "지금 보이는 열"뿐이다 — 숨긴 열을 그냥 두면 저장된 순서에서 빠져
+    // 다시 켰을 때 맨 오른쪽으로 튄다. 원래 자리에 도로 끼워 넣는다.
+    const prevOrder = columnOrder && columnOrder.length > 0 ? columnOrder : null;
+    if (prevOrder) {
+      prevOrder.forEach((key, idx) => {
+        if (!hiddenCols.includes(key)) return;
+        if (next.includes(key)) return;
+        next.splice(Math.min(idx, next.length), 0, key);
+      });
+    }
     setColumnOrder(next);
     try {
       localStorage.setItem(columnOrderStorageKey, JSON.stringify(next));
@@ -319,6 +394,21 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
     setColumnOrder(null);
     try {
       localStorage.removeItem(columnOrderStorageKey);
+    } catch {}
+  };
+
+  const toggleColumn = (key: string, show: boolean) => {
+    const next = show ? hiddenCols.filter(k => k !== key) : [...hiddenCols.filter(k => k !== key), key];
+    setHiddenCols(next);
+    try {
+      localStorage.setItem(hiddenColsStorageKey, JSON.stringify(next));
+    } catch {}
+  };
+
+  const resetHiddenCols = () => {
+    setHiddenCols([]);
+    try {
+      localStorage.removeItem(hiddenColsStorageKey);
     } catch {}
   };
 
@@ -369,6 +459,9 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
   // 상세 모달에서 "가까운 진단사" 칩으로 보여줄 후보 (예약 주소 기준 거리순)
   const [nearbyDrivers, setNearbyDrivers] = useState<INearbyDriver[]>([]);
   const [loadingNearby, setLoadingNearby] = useState(false);
+  // 처리 이력 — 누가 언제 상태·배정·일정을 바꿨는지. 예약마다 다르니 모달 열 때 받는다.
+  const [changeLogs, setChangeLogs] = useState<IChangeLog[]>([]);
+  const [loadingChangeLogs, setLoadingChangeLogs] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
   const [confirmingDeposit, setConfirmingDeposit] = useState(false);
@@ -807,6 +900,14 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
       .then(list => setNearbyDrivers(Array.isArray(list) ? list : []))
       .catch(() => setNearbyDrivers([]))
       .finally(() => setLoadingNearby(false));
+    // 처리 이력 — 배정이 조용히 바뀌었을 때 추적할 수 있는 유일한 기록이다.
+    setChangeLogs([]);
+    setLoadingChangeLogs(true);
+    fetch(`${API_BASE}/external/request/${record.id}/change-logs`)
+      .then(r => (r.ok ? r.json() : []))
+      .then(list => setChangeLogs(Array.isArray(list) ? list : []))
+      .catch(() => setChangeLogs([]))
+      .finally(() => setLoadingChangeLogs(false));
     setTempContractWriter(record.contractWriter || "");
     setTempVehicleTransferred(record.vehicleTransferred ?? false);
     setTempContractConfirmed(record.contractConfirmed ?? false);
@@ -2213,6 +2314,14 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
     columns = [...ordered, ...rest];
   }
 
+  // 숨긴 열을 빼기 전에 "고를 수 있는 열" 목록을 먼저 떠 둔다(권한에 따라 아예 없는 열은 애초에 목록에도 없어야 한다).
+  const selectableColumnKeys = columns.map(colKey);
+  // 전부 숨기면 표가 통째로 사라져 복구할 길이 없다 — 하나는 남긴다.
+  const visibleColumns = columns.filter(c => !hiddenCols.includes(colKey(c)));
+  if (visibleColumns.length > 0) {
+    columns = visibleColumns;
+  }
+
   // 월 구분줄은 예약이 아니라 표 안에 끼워 넣은 안내줄이라, 첫 컬럼이 나머지를 colSpan으로
   // 덮어 한 줄 전체를 쓰게 만든다(antd에서 전체폭 행을 그리는 표준 방식).
   const groupedColumns = columns.map((col, idx) => ({
@@ -2331,6 +2440,34 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
           {columnOrder && columnOrder.length > 0 && (
             <Button size="small" onClick={resetColumnOrder}>컬럼 순서 초기화</Button>
           )}
+          {/* 표시 열 — 29개가 넘는 칸을 다 켜 두면 가로로 한참 밀려서 상태·배정이 화면 밖으로 나간다. */}
+          <Popover
+            trigger="click"
+            placement="bottomRight"
+            content={
+              <div className="max-h-80 overflow-auto pr-1" style={{ minWidth: 180 }}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[11px] text-gray-400">체크를 끄면 그 열이 숨겨집니다</span>
+                  {hiddenCols.length > 0 && (
+                    <Button size="small" type="link" className="px-0" onClick={resetHiddenCols}>전체 표시</Button>
+                  )}
+                </div>
+                <div className="flex flex-col gap-1">
+                  {selectableColumnKeys.map(key => (
+                    <Checkbox
+                      key={key}
+                      checked={!hiddenCols.includes(key)}
+                      onChange={e => toggleColumn(key, e.target.checked)}
+                    >
+                      <span className="text-xs">{key}</span>
+                    </Checkbox>
+                  ))}
+                </div>
+              </div>
+            }
+          >
+            <Button size="small">표시 열{hiddenCols.length > 0 ? ` (${hiddenCols.length}개 숨김)` : ''}</Button>
+          </Popover>
           <Button type="primary" icon={<RefreshCw size={14} />} onClick={() => fetchBookings()} loading={isLoading}>새로고침</Button>
         </div>
       </DefaultTableBtn>
@@ -2479,10 +2616,18 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
           dataSource={tableData}
           loading={isLoading}
           rowKey="id"
-          pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 200], showTotal: (t) => `${t}건` }}
-          onChange={(_pagination, _filters, sorter) => {
+          pagination={{ pageSize, showSizeChanger: true, pageSizeOptions: [20, 50, 100, 200], showTotal: (t) => `${t}건` }}
+          onChange={(pagination, _filters, sorter) => {
             const s = Array.isArray(sorter) ? sorter[0] : sorter;
             setIsColumnSorted(!!s?.order);
+            // 건수를 바꾸면 그대로 기억한다(페이지 이동으로도 같이 불리므로 값이 바뀔 때만 저장).
+            const next = pagination?.pageSize;
+            if (next && next !== pageSize) {
+              setPageSize(next);
+              try {
+                localStorage.setItem(pageSizeStorageKey, String(next));
+              } catch {}
+            }
           }}
           // antd 테이블은 배경색을 <tr>가 아니라 각 <td> 셀 단위로 칠해서, row 클래스에
           // 붙인 옅은 배경(bg-blue-50 등)이 셀 배경에 가려 안 보이는 문제가 있었음 —
@@ -3377,6 +3522,34 @@ const BookingList = ({ companyFilter, onCounts }: BookingListProps) => {
             <p className="text-xs font-bold text-gray-400 mb-2 uppercase tracking-wider">메모</p>
             <label className="block text-xs font-bold text-gray-400 mb-1">관리자 메모</label>
             <Input.TextArea value={tempMemo} onChange={e => setTempMemo(e.target.value)} rows={3} placeholder="진단사에게 전달할 내용을 입력하세요." />
+          </div>
+
+          {/* 처리 이력 — 읽기 전용.
+              배정이 조용히 바뀌거나 사라졌을 때 "누가 언제" 를 되짚을 수 있는 유일한 자리다.
+              기록이 없다고 아무 일도 없었다는 뜻은 아니다(2026-12-15 이전 건은 기록 자체가 없다). */}
+          <div className="border-t pt-4">
+            <p className="text-xs font-bold text-gray-400 mb-2 uppercase tracking-wider">처리 이력</p>
+            {loadingChangeLogs ? (
+              <p className="text-[11px] text-gray-400">불러오는 중...</p>
+            ) : changeLogs.length === 0 ? (
+              <p className="text-[11px] text-gray-400">기록된 변경이 없습니다. (2026-12-15 이전 변경은 기록되지 않았습니다)</p>
+            ) : (
+              <ul className="space-y-1">
+                {changeLogs.map(log => (
+                  <li key={log.id} className="text-[11px] text-gray-600 flex flex-wrap gap-x-1.5">
+                    <span className="text-gray-400 tabular-nums">{formatChangeLogTime(log.createdAt)}</span>
+                    <span className="font-bold text-gray-700">{CHANGE_LOG_FIELD_LABEL[log.field] ?? log.field}</span>
+                    <span>
+                      {changeLogValue(log.field, log.beforeValue)}
+                      <span className="text-gray-400 mx-0.5">→</span>
+                      <span className="font-bold">{changeLogValue(log.field, log.afterValue)}</span>
+                    </span>
+                    <span className="text-gray-400">{log.actor ? `· ${log.actor}` : "· 기록 없음"}</span>
+                    {log.reason ? <span className="text-gray-400">· {log.reason}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
           </div>
         </div>
