@@ -99,7 +99,7 @@ const superAdminMenuData: IMenu[] = [
     submenu: [
       { id: "companyApproval", name: "발주사 승인", link: { path: "/admin/companies" } },
       { id: "dealerApproval", name: "딜러 승인", link: { path: "/admin/dealers" } },
-      { id: "officeManagers", name: "사무장 승인", link: { path: "/admin/office-managers" } },
+      { id: "shopOwners", name: "상사 개설 승인", link: { path: "/admin/shop-owners" } },
       { id: "driverList", name: "평가사 관리", link: { path: "/diagnosis/drivers" } },
       { id: "bizShops", name: "상사 개설 신청", link: { path: "/admin/biz-shops" } },
     ],

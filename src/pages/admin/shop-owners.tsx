@@ -1,11 +1,16 @@
 /*
-  사무장 승인 관리.
+  상사 개설 승인 관리 (carvior.store 대표님).
 
-  사무장은 그 사업자등록번호의 **주인**이 되어, 같은 번호로 들어온 딜러들의 소속을
-  직접 승인한다. 그래서 자격만큼은 카비어가 사업자등록증을 보고 한 번 확인해야 한다 —
-  여기서 안 막으면 아무나 사무장으로 가입해 남의 상사 사람들의 소속을 승인할 수 있다.
+  **대표님이 상사를 열고, 직원은 그 상사에 들어온다** — 카비어 비즈와 같은 뼈대다.
+  대표님은 그 사업자등록번호의 **주인**이 되어 같은 번호로 들어온 딜러들의 소속을
+  직접 승인하신다. 그래서 자격만큼은 카비어가 사업자등록증을 보고 한 번 확인해야 한다 —
+  여기서 안 막으면 아무나 대표로 가입해 남의 상사 사람들의 소속을 승인할 수 있다.
 
-  아래쪽 "전체 소속 현황"은 운영팀·개발자가 전 상사를 보는 자리다. 사무장이 아직 없는
+  ⚠ 비즈의 "상사 개설 신청"(/admin/biz-shops)과 다른 자리다. 저쪽은 상사 통합관리
+    제품에 상사 DB 를 새로 파 주는 일이고, 여기는 carvior.store 안에서 소속을 가리는
+    주인을 세우는 일이다.
+
+  아래쪽 "전체 소속 현황"은 운영팀·개발자가 전 상사를 보는 자리다. 대표님이 아직 없는
   상사는 승인해 줄 사람이 없어서 신청이 영영 대기로 남는데, 그걸 여기서 대신 처리한다.
 */
 
@@ -26,7 +31,8 @@ interface Member {
   shopBizNumber?: string;
   businessRegUrl?: string;
   dealerStatus: string;
-  officeStatus: string;
+  shopOpenStatus: string;
+  shopRole: string;
   shopStatus: string;
   shopApprovedBy?: number | null;
   createdAt: string;
@@ -51,7 +57,7 @@ function statusTag(v: string) {
   return <Tag color={sc.color}>{sc.text}</Tag>;
 }
 
-const OfficeManagerPage: IDefaultLayoutPage = () => {
+const ShopOwnerPage: IDefaultLayoutPage = () => {
   const [managers, setManagers] = useState<Member[]>([]);
   const [memberships, setMemberships] = useState<Member[]>([]);
   const [loading, setLoading] = useState(false);
@@ -62,15 +68,15 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
     try {
       const headers = { "x-internal-key": INTERNAL_KEY };
       const [a, b] = await Promise.all([
-        fetch(`${API}/users/office-managers`, { headers }),
+        fetch(`${API}/users/shop-owners`, { headers }),
         fetch(`${API}/users/shop-memberships`, { headers }),
       ]);
       const mg: Member[] = a.ok ? await a.json() : [];
       const ms: Member[] = b.ok ? await b.json() : [];
       // 승인대기를 위로 — 할 일이 있는 줄부터 보여야 한다.
-      const byPending = (x: Member, y: Member, k: "officeStatus" | "shopStatus") =>
+      const byPending = (x: Member, y: Member, k: "shopOpenStatus" | "shopStatus") =>
         (x[k] === "pending" ? -1 : 0) - (y[k] === "pending" ? -1 : 0);
-      setManagers((Array.isArray(mg) ? mg : []).sort((x, y) => byPending(x, y, "officeStatus")));
+      setManagers((Array.isArray(mg) ? mg : []).sort((x, y) => byPending(x, y, "shopOpenStatus")));
       setMemberships((Array.isArray(ms) ? ms : []).sort((x, y) => byPending(x, y, "shopStatus")));
     } catch {
       message.error("목록을 불러오지 못했습니다.");
@@ -81,17 +87,17 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
 
   useEffect(() => { load(); }, [load]);
 
-  const reviewOffice = async (id: number, name: string, status: "approved" | "rejected") => {
+  const reviewOwner = async (id: number, name: string, status: "approved" | "rejected") => {
     setUpdatingId(id);
     try {
-      const res = await fetch(`${API}/users/${id}/office-status`, {
+      const res = await fetch(`${API}/users/${id}/shop-open-status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", "x-internal-key": INTERNAL_KEY },
-        body: JSON.stringify({ officeStatus: status }),
+        body: JSON.stringify({ shopOpenStatus: status }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.message ?? "상태 변경 실패");
-      message.success(`${name} 사무장을 ${status === "approved" ? "승인" : "거절"}했습니다.`);
+      message.success(`${name} 대표님을 ${status === "approved" ? "승인" : "거절"}했습니다.`);
       load();
     } catch (e: any) {
       message.error(e.message);
@@ -134,19 +140,19 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
       render: (v?: string) =>
         v ? <a href={v} target="_blank" rel="noreferrer" className="text-blue-600 underline">보기</a> : <span className="text-gray-300">-</span>,
     },
-    { title: "사무장 자격", dataIndex: "officeStatus", render: statusTag },
+    { title: "상사 개설", dataIndex: "shopOpenStatus", render: statusTag },
     { title: "가입일", dataIndex: "createdAt", render: (v: string) => new Date(v).toLocaleDateString("ko-KR") },
     {
       title: "작업",
       render: (_: any, r: Member) =>
-        r.officeStatus === "pending" ? (
+        r.shopOpenStatus === "pending" ? (
           <div className="flex gap-2">
             <Popconfirm
-              title={`${r.name}을(를) 사무장으로 승인하시겠습니까?`}
-              description="승인하면 이 번호로 온 소속 신청을 직접 승인하게 됩니다."
+              title={`${r.name}을(를) 상사 대표로 승인하시겠습니까?`}
+              description="승인하면 이 번호가 그 상사의 주인이 되고, 소속 신청을 직접 승인하십니다."
               okText="승인"
               cancelText="취소"
-              onConfirm={() => reviewOffice(r.id, r.name, "approved")}
+              onConfirm={() => reviewOwner(r.id, r.name, "approved")}
             >
               <Button size="small" type="primary" loading={updatingId === r.id} style={{ background: "#16a34a", border: "none" }}>
                 승인
@@ -157,7 +163,7 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
               okText="거절"
               okButtonProps={{ danger: true }}
               cancelText="취소"
-              onConfirm={() => reviewOffice(r.id, r.name, "rejected")}
+              onConfirm={() => reviewOwner(r.id, r.name, "rejected")}
             >
               <Button size="small" danger loading={updatingId === r.id}>거절</Button>
             </Popconfirm>
@@ -180,6 +186,12 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
     { title: "딜러", dataIndex: "dealerStatus", render: statusTag },
     { title: "소속", dataIndex: "shopStatus", render: statusTag },
     {
+      title: "자리",
+      dataIndex: "shopRole",
+      render: (v?: string) =>
+        v === "owner" ? <Tag color="purple">대표</Tag> : v === "manager" ? <Tag color="orange">사무장</Tag> : <span className="text-gray-300">-</span>,
+    },
+    {
       title: "승인한 사람",
       dataIndex: "shopApprovedBy",
       render: (v?: number | null) => (v ? <span className="text-gray-500">#{v}</span> : <span className="text-gray-300">-</span>),
@@ -191,7 +203,7 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
           <div className="flex gap-2">
             <Popconfirm
               title={`${r.name}의 소속을 승인하시겠습니까?`}
-              description="사무장이 없는 상사일 때만 대신 눌러 주세요."
+              description="대표님이 없는 상사일 때만 대신 눌러 주세요."
               okText="승인"
               cancelText="취소"
               onConfirm={() => reviewShop(r.id, r.name, "approve")}
@@ -217,9 +229,11 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
   return (
     <RequireSuperAdmin>
       <div className="p-6 max-w-7xl">
-        <h1 className="text-2xl font-bold mb-1">사무장 승인 관리</h1>
+        <h1 className="text-2xl font-bold mb-1">상사 개설 승인 (carvior.store)</h1>
         <p className="text-sm text-gray-500 mb-6">
-          사무장은 자기 상사 딜러들의 소속을 직접 승인합니다. 사업자등록증을 확인한 뒤 승인해 주세요.
+          대표님이 상사를 열고, 직원은 그 상사에 들어옵니다. 대표님은 자기 상사 딜러들의 소속을
+          직접 승인하시니 사업자등록증을 확인한 뒤 승인해 주세요.
+          비즈 상사 개설(상사 통합관리 DB 생성)과는 다른 자리입니다.
         </p>
 
         {loading ? (
@@ -233,13 +247,13 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
                 rowKey="id"
                 pagination={false}
                 scroll={{ x: true }}
-                locale={{ emptyText: "사무장 신청이 없습니다." }}
+                locale={{ emptyText: "상사 개설 신청이 없습니다." }}
               />
             </div>
 
             <h2 className="text-lg font-bold mb-1">전체 소속 현황</h2>
             <p className="text-sm text-gray-500 mb-4">
-              전 상사를 다 봅니다. 사무장이 아직 없는 상사는 승인해 줄 사람이 없으니 여기서 대신 처리해 주세요.
+              전 상사를 다 봅니다. 대표님이 아직 없는 상사는 승인해 줄 사람이 없으니 여기서 대신 처리해 주세요.
             </p>
             <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
               <Table
@@ -258,5 +272,5 @@ const OfficeManagerPage: IDefaultLayoutPage = () => {
   );
 };
 
-OfficeManagerPage.getLayout = getDefaultLayout;
-export default OfficeManagerPage;
+ShopOwnerPage.getLayout = getDefaultLayout;
+export default ShopOwnerPage;
