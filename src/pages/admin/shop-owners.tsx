@@ -125,6 +125,34 @@ const ShopOwnerPage: IDefaultLayoutPage = () => {
     }
   };
 
+  /*
+    자리를 세운다 — 대표가 아직 없는 상사를 풀어 주는 길.
+
+    대표가 되는 길은 회원가입의 "상사 대표" 탭뿐이라, 이미 가입한 계정은 대표가 될
+    방법이 없다. 그러면 그 상사 첫 사람이 영영 막힌다 — 소속 승인은 대표·사무장만
+    하는데 대표가 없으니 아무도 승인을 못 하고, 운영팀이 매번 대신 눌러야 한다.
+    한 번 세워 주면 그 뒤는 상사가 알아서 돈다.
+  */
+  const setRole = async (id: number, name: string, role: "owner" | "manager" | "none") => {
+    setUpdatingId(id);
+    try {
+      const res = await fetch(`${API}/users/${id}/set-shop-role-by-operator`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "x-internal-key": INTERNAL_KEY },
+        body: JSON.stringify({ role }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.message ?? "처리 실패");
+      const label = role === "owner" ? "대표님으로" : role === "manager" ? "사무장님으로" : "사원으로";
+      message.success(`${name}을(를) ${label} 세웠습니다.`);
+      load();
+    } catch (e: any) {
+      message.error(e.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   const managerColumns = [
     { title: "이름", dataIndex: "name", render: (v: string) => <span className="font-semibold">{v}</span> },
     { title: "연락처", dataIndex: "phone", render: (v?: string) => v ?? <span className="text-gray-300">-</span> },
@@ -167,6 +195,42 @@ const ShopOwnerPage: IDefaultLayoutPage = () => {
             >
               <Button size="small" danger loading={updatingId === r.id}>거절</Button>
             </Popconfirm>
+          </div>
+        ) : r.shopStatus === "approved" ? (
+          <div className="flex flex-wrap gap-2">
+            {r.shopRole !== "owner" && (
+              <Popconfirm
+                title={`${r.name}을(를) 대표님으로 세우시겠습니까?`}
+                description="대표님은 이 상사의 소속 신청을 승인하고 사무장을 세울 수 있습니다."
+                okText="대표로"
+                cancelText="취소"
+                onConfirm={() => setRole(r.id, r.name, "owner")}
+              >
+                <Button size="small" loading={updatingId === r.id}>대표로</Button>
+              </Popconfirm>
+            )}
+            {r.shopRole !== "manager" && (
+              <Popconfirm
+                title={`${r.name}을(를) 사무장님으로 세우시겠습니까?`}
+                okText="사무장으로"
+                cancelText="취소"
+                onConfirm={() => setRole(r.id, r.name, "manager")}
+              >
+                <Button size="small" loading={updatingId === r.id}>사무장으로</Button>
+              </Popconfirm>
+            )}
+            {r.shopRole !== "none" && (
+              <Popconfirm
+                title={`${r.name}의 자리를 내리시겠습니까?`}
+                description="소속은 그대로 두고 승인 권한만 거둡니다."
+                okText="내리기"
+                okButtonProps={{ danger: true }}
+                cancelText="취소"
+                onConfirm={() => setRole(r.id, r.name, "none")}
+              >
+                <Button size="small" danger loading={updatingId === r.id}>자리 내리기</Button>
+              </Popconfirm>
+            )}
           </div>
         ) : (
           <span className="text-gray-300 text-xs">-</span>
