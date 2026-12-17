@@ -269,6 +269,47 @@ const BizShopsPage: IDefaultLayoutPage = () => {
           <p className="text-sm text-gray-500">
             biz.carvior.store 에서 들어온 상사 통합관리 개설 신청입니다. 사업자등록증을 확인하신 뒤 열어 주세요.
           </p>
+
+          {/*
+            절차를 화면에 적어 둔다.
+
+            이 자리는 한 달에 몇 번 안 열린다. 그래서 열 때마다 "등록증을 먼저 보나,
+            전화를 먼저 거나" 를 다시 떠올려야 했고, 승인 뒤에 할 일(아이디 전하기 ·
+            발주사 코드 맞추기)은 아예 어디에도 안 적혀 있었다. 빠뜨리면 상사는 열렸는데
+            검차가 "미등록 발주사" 로 떨어진다 — 그건 몇 주 뒤에나 드러난다.
+          */}
+          <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
+            <p className="font-medium text-gray-700">승인 절차</p>
+            <ol className="mt-1.5 list-decimal space-y-1 pl-5">
+              <li>
+                <b>사업자등록증 보기</b> — 상호·대표자 성함·등록번호가 신청서와 같은지. 다르면 반려하고 사유를
+                적어 주세요(신청하신 분이 biz 로그인 화면 &gt; 신청 상태 확인에서 그 사유를 보십니다).
+              </li>
+              <li>
+                <b>확인 전화</b> — 적어 주신 번호로. 실제로 운영 중인 상사인지, 직원이 몇 분인지.
+              </li>
+              <li>
+                <b>상사 열기</b> — 새 DB 생성 + 마이그레이션까지 <b>1~2분</b> 걸립니다. 화면을 닫지 마세요.
+                끊겨도 다시 누르면 이어서 합니다.
+              </li>
+              <li>
+                <b>아이디·첫 비밀번호 전달</b> — 열린 직후 화면에만 보입니다. 복사해서 대표님께 바로 보내 주세요.
+                놓치면 목록에서 재발급해야 합니다.
+              </li>
+            </ol>
+            <p className="mt-2.5 font-medium text-gray-700">열고 난 뒤 (빠뜨리기 쉬운 것)</p>
+            <ul className="mt-1.5 list-disc space-y-1 pl-5">
+              <li>
+                <b>carvior 발주사 계정</b> — 상사 코드와 같은 <code>company</code> 값으로 발주사 계정이 있어야
+                검차 접수가 자동배정·평가사 알림을 탑니다. 없으면 접수는 저장되는데 아무도 안 갑니다.
+              </li>
+              <li>
+                <b>검차 모듈</b> — 상사에게 검차를 열어 드리려면 서버에서{" "}
+                <code>npm run modules -- --tenant N --add inspection --apply</code>. 고친 뒤 그 상사 분들이
+                <b> 다시 로그인</b>해야 메뉴가 바뀝니다.
+              </li>
+            </ul>
+          </div>
         </div>
 
         <section>
@@ -310,7 +351,17 @@ const BizShopsPage: IDefaultLayoutPage = () => {
           <Form.Item
             name="code"
             label="상사 코드"
-            extra="직원분들이 가입할 때 고르는 값입니다. 영문 소문자·숫자·- 조합 2~40자."
+            extra={
+              <>
+                직원분들이 가입할 때 고르는 값입니다. 영문 소문자·숫자·- 조합 2~40자.
+                <br />
+                <b className="text-amber-700">
+                  ⚠ carvior 발주사 코드(booking.source)와 글자까지 같아야 합니다
+                </b>{" "}
+                — 어긋나면 이 상사의 검차 접수가 &ldquo;미등록 발주사&rdquo;로 떨어져 자동배정도 평가사 알림도
+                건너뜁니다. 실시간 검차 알림도 이 값으로 상사를 찾습니다.
+              </>
+            }
             rules={[
               { required: true, message: "상사 코드를 입력해 주세요." },
               { pattern: /^[a-z0-9][a-z0-9-]{1,39}$/, message: "영문 소문자·숫자·- 조합 2~40자여야 합니다." },
@@ -392,6 +443,16 @@ const BizShopsPage: IDefaultLayoutPage = () => {
                 <span className="text-gray-500">임시 비밀번호</span>{" "}
                 <b>{result.tempPassword ?? "이미 발급된 계정입니다 — 재발급을 눌러 주세요."}</b>
               </div>
+            </div>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              <p className="font-medium">다음 할 일</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                <li>
+                  carvior 에 <b>company={result.code}</b> 발주사 계정이 있는지 확인 — 없으면 이 상사 검차가
+                  자동배정을 안 탑니다.
+                </li>
+                <li>검차를 열어 드릴 상사면 서버에서 inspection 모듈 추가 후 재로그인 안내.</li>
+              </ul>
             </div>
             {result.tempPassword ? (
               <Button
